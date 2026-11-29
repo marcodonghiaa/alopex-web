@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { loadDemoClient, recoverySignIn, supabase } from "@/integrations/supabase/client";
 import { isDemoMode } from "@/lib/demo/mode";
 import { needsMfaCode } from "@/lib/mfa";
+import { forgetBrowserData } from "@/lib/browser-data";
 import { backHereSearch } from "@/lib/next-url";
 import { originStatusQuery } from "@/lib/register-origin";
 import { MadeWith } from "@/components/made-with";
@@ -341,6 +342,8 @@ function AuthenticatedLayout() {
       return;
     }
     await navigate({ to: "/auth", replace: true });
+    // After leaving: this layout would save the page again while still mounted.
+    forgetBrowserData();
   }
 
   return (
