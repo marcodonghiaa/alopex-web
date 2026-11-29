@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let counts: Record<string, number> = {};
 let dismissed = false;
@@ -83,9 +83,11 @@ describe("WelcomeCard", () => {
     const INSTALL_HINT =
       "Install the app first (iPhone: Safari → Share → Add to Home Screen), then turn this on.";
 
+    beforeEach(() => vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "BKey"));
     afterEach(() => {
       demo = false;
       vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       Reflect.deleteProperty(navigator, "serviceWorker");
     });
 
@@ -115,6 +117,17 @@ describe("WelcomeCard", () => {
       setup();
       expect(await screen.findByRole("button", { name: "Enable purchase check-ins" })).toBeTruthy();
       expect(screen.queryByText(INSTALL_HINT)).toBeNull();
+    });
+
+    // WEB-5: fails_when=a copy without VITE_VAPID_PUBLIC_KEY offers the toggle or says nothing
+    it("says push isn't set up, with no button, when this copy has no VAPID key", async () => {
+      counts = {};
+      dismissed = false;
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "");
+      standaloneWithPush();
+      setup();
+      expect(await screen.findByText(/VITE_VAPID_PUBLIC_KEY/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Enable purchase check-ins" })).toBeNull();
     });
 
     it("shows neither hint nor button in the demo", async () => {

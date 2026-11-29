@@ -163,13 +163,17 @@ export function syncRows(
   });
 }
 
+export const PUSH_NOT_SET_UP =
+  "Push isn't set up on this copy: VITE_VAPID_PUBLIC_KEY is missing. Whoever runs it can add the key npx create-alopex made, then redeploy.";
+
 /** This browser's push status. Null where push can't work (demo, no service worker). */
 export function pushRow(
-  support: "ok" | "install" | "unsupported",
+  support: "ok" | "install" | "no-key" | "unsupported",
   subscribed: boolean,
 ): HealthRow | null {
   const title = "Push notifications";
   if (support === "unsupported") return null;
+  if (support === "no-key") return { id: "push", title, state: "warn", detail: PUSH_NOT_SET_UP };
   if (support === "install") {
     return {
       id: "push",
