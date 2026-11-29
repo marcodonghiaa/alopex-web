@@ -16,6 +16,7 @@ vi.mock("@/lib/mfa", () => ({
 
 import { TwoFactorSection } from "./two-factor-section";
 
+const PROOF = "Your password or a code from your authenticator app";
 const LOAD_FAILED = "Couldn't check right now. Check your connection and try again.";
 
 const render = (ui: React.ReactElement) =>
@@ -126,9 +127,28 @@ describe("TwoFactorSection", () => {
     render(<TwoFactorSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Phone" }));
     expect(lib.removeAuthenticator).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(PROOF), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
     expect(await screen.findByText(/^Off\./)).toBeInTheDocument();
-    expect(lib.removeAuthenticator).toHaveBeenCalledWith("a");
+    expect(lib.removeAuthenticator).toHaveBeenCalledWith("a", "123456");
+  });
+
+  // WEB-2: someone at an unlocked, signed-in browser turned two-step off with two clicks.
+  // fails_when=the confirm has no password/code field, or Enter there doesn't confirm
+  it("asks for the password or a code before removing, and Enter confirms", async () => {
+    lib.listAuthenticators.mockResolvedValue([{ id: "a", name: "Phone" }]);
+    lib.removeAuthenticator.mockRejectedValue(new Error("Your current password is wrong."));
+    render(<TwoFactorSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Phone" }));
+    const proof = screen.getByLabelText(PROOF);
+    expect(proof).toHaveAttribute("type", "password");
+    expect(proof).toHaveAttribute("autocomplete", "current-password");
+    expect(proof).toHaveFocus();
+    fireEvent.change(proof, { target: { value: "wrong password!" } });
+    fireEvent.submit(proof);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your current password is wrong.");
+    expect(lib.removeAuthenticator).toHaveBeenCalledWith("a", "wrong password!");
+    expect(screen.getByText("Phone")).toBeInTheDocument();
   });
 
   // protects=one remove at a time; fails_when=another row can start a remove mid-request
