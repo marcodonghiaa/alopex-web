@@ -5,6 +5,12 @@
 // is priced in dollars (src/lib/brokers/rates.ts). The same source the backend sync uses.
 export const FX_HISTORY = "https://api.frankfurter.dev";
 
+// Brand images Enable Banking lists for banks without a file in /public/banks: the only remote
+// images the app shows (WEB-6), so they come from this one origin and path, never any https host.
+export const BANK_LOGOS = "https://enablebanking.com";
+export const isBankLogoUrl = (url: string | null | undefined): url is string =>
+  typeof url === "string" && url.startsWith(`${BANK_LOGOS}/brands/`);
+
 export function connectSrc(supabaseUrl: string | undefined): string {
   let url: URL;
   try {

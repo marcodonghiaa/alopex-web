@@ -39,15 +39,19 @@ describe("AccountBadge", () => {
   // protects=a bank we have no local file for shows the logo Enable Banking gave us
   it("shows the remote logo for a bank not known locally", () => {
     render(
-      <AccountBadge label="Marco D'Onghia" bank="Intesa" logo="https://cdn.example/intesa.png" />,
+      <AccountBadge
+        label="Marco D'Onghia"
+        bank="Intesa"
+        logo="https://enablebanking.com/brands/IT/Intesa/"
+      />,
     );
     expect(screen.getByRole("img", { name: "Intesa" }).getAttribute("src")).toBe(
-      "https://cdn.example/intesa.png",
+      "https://enablebanking.com/brands/IT/Intesa/",
     );
   });
 
   it("prefers the local logo over the remote one for a known bank", () => {
-    render(<AccountBadge label="x" bank="Fineco" logo="https://cdn.example/fineco.png" />);
+    render(<AccountBadge label="x" bank="Fineco" logo="https://enablebanking.com/brands/IT/Fineco/" />);
     expect(screen.getByRole("img").getAttribute("src")).toBe("/banks/fineco.jpg");
   });
 
@@ -59,10 +63,21 @@ describe("AccountBadge", () => {
   });
 
   it("falls back to the monogram when the remote logo fails to load", () => {
-    render(<AccountBadge label="x" bank="Intesa" logo="https://cdn.example/gone.png" />);
+    render(<AccountBadge label="x" bank="Intesa" logo="https://enablebanking.com/brands/IT/Gone/" />);
     fireEvent.error(screen.getByRole("img", { name: "Intesa" }));
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText("I")).toBeInTheDocument();
+  });
+
+  // WEB-6: any https URL in bank_logo was loaded on every render, telling that host who you bank
+  // with. fails_when=a logo from a host other than Enable Banking's brand images loads
+  it.each([
+    "https://cdn.example/intesa.png",
+    "https://enablebanking.com.evil.example/brands/IT/Intesa/",
+    "https://evil.example/https://enablebanking.com/brands/",
+  ])("ignores a logo from anywhere but Enable Banking's brand images (%s)", (logo) => {
+    const { container } = render(<AccountBadge label="x" bank="Intesa" logo={logo} />);
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("ignores a logo that is not an https URL", () => {
