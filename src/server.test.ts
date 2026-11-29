@@ -12,6 +12,8 @@ const HEADERS = [
   "X-Content-Type-Options",
   "Referrer-Policy",
   "Strict-Transport-Security",
+  "Permissions-Policy",
+  "Cross-Origin-Opener-Policy",
 ];
 
 const get = () => server.fetch(new Request("https://dash.example/"), {}, {});
@@ -29,6 +31,12 @@ describe("server security headers", () => {
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(res.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(res.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+    // WEB-4: no camera, microphone, location or payment API for this page or anything it embeds,
+    // and no window it opens keeps a handle on it. fails_when=either header goes missing or widens
+    expect(res.headers.get("Permissions-Policy")).toBe(
+      "camera=(), microphone=(), geolocation=(), payment=()",
+    );
+    expect(res.headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
   });
 
   it("sets them on the error page when the handler throws", async () => {

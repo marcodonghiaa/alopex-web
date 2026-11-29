@@ -56,6 +56,9 @@ function withSecurityHeaders(response: Response): Response {
   // This host only: includeSubDomains would pin every subdomain of a self-hoster's domain (a NAS
   // or router page on plain http) to HTTPS for a year. Browsers ignore it over plain http.
   headers.set("Strict-Transport-Security", "max-age=31536000");
+  // No device API is used, and nothing the app opens needs a handle back to it.
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  headers.set("Cross-Origin-Opener-Policy", "same-origin");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
