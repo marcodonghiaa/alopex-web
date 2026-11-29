@@ -3,14 +3,18 @@ name: update-from-upstream
 # For copies made with the "Deploy with Vercel" button: opens a pull request
 # that brings your copy up to date with marcodonghiaa/alopex-web.
 # Nothing is pushed to your default branch; merge the PR and Vercel redeploys.
+#
+# Two jobs, so upstream's code never runs next to a write token:
+# - sync: read-only. Runs upstream's script and hands off only data (a git bundle of the
+#   update branch and the PR body) as an artifact.
+# - publish: can write. Runs no upstream or repo code: checks the bundle, pushes the bot
+#   branch, opens or updates the PR.
 on:
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1"
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: update-from-upstream
@@ -21,14 +25,19 @@ env:
   UPDATE_BRANCH: update-from-upstream
 
 jobs:
-  update:
+  sync:
     # The upstream repo has nothing to update from itself.
     if: github.repository != 'marcodonghiaa/alopex-web'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      base: ${{ steps.sync.outputs.base }}
+      sha: ${{ steps.sync.outputs.sha }}
     steps:
-      # No credentials left in .git: the next step runs upstream's script, which must not be able
-      # to push. Only the last step pushes, and only the bot branch.
-      - uses: actions/checkout@v4
+      # No credentials left in .git: the next step runs upstream's script.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -46,38 +55,82 @@ jobs:
           git checkout -B "$UPDATE_BRANCH" "origin/$base"
           # Run upstream's copy of the script, so fixes to it reach old copies too.
           git show upstream/main:scripts/update-from-upstream.sh > "$RUNNER_TEMP/update.sh"
+          mkdir -p "$RUNNER_TEMP/handoff"
           rc=0
-          bash "$RUNNER_TEMP/update.sh" upstream/main "$RUNNER_TEMP/body.md" || rc=$?
+          bash "$RUNNER_TEMP/update.sh" upstream/main "$RUNNER_TEMP/handoff/body.md" || rc=$?
           if [ "$rc" -eq 10 ]; then
             echo "Already up to date."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [ "$rc" -eq 0 ] || exit "$rc"
+          # Whole history of the one branch, so the publish job needs no checkout to read it.
+          git bundle create "$RUNNER_TEMP/handoff/update.bundle" "refs/heads/$UPDATE_BRANCH"
           {
             echo "changed=true"
             echo "base=$base"
             echo "sha=$(git rev-parse --short upstream/main)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Push branch and open or update the pull request
+      - name: Hand off the bundle and PR body
         if: steps.sync.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: update-from-upstream
+          path: |
+            ${{ runner.temp }}/handoff/update.bundle
+            ${{ runner.temp }}/handoff/body.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: update-from-upstream
+          path: ${{ runner.temp }}/handoff
+
+      # Everything from the sync job is untrusted data. Upstream's script ran there and could
+      # have rewritten the outputs or the artifact, so check them before use and never run them.
+      - name: Push branch and open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ steps.sync.outputs.base }}
-          SHA: ${{ steps.sync.outputs.sha }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ needs.sync.outputs.base }}
+          SHA: ${{ needs.sync.outputs.sha }}
         run: |
           set -euo pipefail
+          if [ "$BASE" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::Unexpected base branch from the sync job."
+            exit 1
+          fi
+          if ! [[ "$SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::Unexpected upstream sha from the sync job."
+            exit 1
+          fi
+          handoff="$RUNNER_TEMP/handoff"
           title="Update Alopex dashboard to $SHA"
-          # Only ever our own bot branch; never the default branch. Hooks are off so nothing the
-          # previous step wrote into .git runs with the token.
+          # A fresh repo with no hooks and no checked-out code: the bundle is only read as data.
+          git init --quiet "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git bundle verify --quiet "$handoff/update.bundle"
+          git fetch --quiet --no-tags "$handoff/update.bundle" \
+            "refs/heads/$UPDATE_BRANCH:refs/heads/$UPDATE_BRANCH"
+          # Only ever our own bot branch; never the default branch.
           git -c core.hooksPath=/dev/null push --force \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            "HEAD:refs/heads/$UPDATE_BRANCH"
-          n=$(gh pr list --head "$UPDATE_BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')
+            "refs/heads/$UPDATE_BRANCH:refs/heads/$UPDATE_BRANCH"
+          n=$(gh pr list --head "$UPDATE_BRANCH" --base "$DEFAULT_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then
-            gh pr edit "$n" --title "$title" --body-file "$RUNNER_TEMP/body.md"
-          elif ! gh pr create --base "$BASE" --head "$UPDATE_BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"; then
+            gh pr edit "$n" --title "$title" --body-file "$handoff/body.md"
+          elif ! gh pr create --base "$DEFAULT_BRANCH" --head "$UPDATE_BRANCH" --title "$title" --body-file "$handoff/body.md"; then
             echo "::error::Could not open the PR. Enable Settings > Actions > General > 'Allow GitHub Actions to create and approve pull requests', then re-run. Branch $UPDATE_BRANCH is already pushed."
             exit 1
           fi
