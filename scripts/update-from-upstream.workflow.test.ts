@@ -92,3 +92,18 @@ describe("update-from-upstream workflow", () => {
     expect(writer).toMatch(/github\.event\.repository\.default_branch/);
   });
 });
+
+describe("all workflows", () => {
+  const dir = path.resolve(__dirname, "../.github/workflows");
+  const files = ["test.yml", "update-from-upstream.yml"];
+
+  it.each(files)("%s pins every action to a full commit sha", (file) => {
+    const uses = [...strip(readFileSync(path.join(dir, file), "utf8")).matchAll(/uses:\s*(\S+)/g)];
+    expect(uses.length).toBeGreaterThan(0);
+    for (const [, ref] of uses) expect(ref).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+  });
+
+  it.each(files)("%s grants nothing at workflow level", (file) => {
+    expect(strip(readFileSync(path.join(dir, file), "utf8"))).toMatch(/^permissions:\s*\{\}\s*$/m);
+  });
+});

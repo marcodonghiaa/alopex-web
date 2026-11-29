@@ -37,7 +37,7 @@ jobs:
       sha: ${{ steps.sync.outputs.sha }}
     steps:
       # No credentials left in .git: the next step runs upstream's script.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
 
       - name: Hand off the bundle and PR body
         if: steps.sync.outputs.changed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: update-from-upstream
           path: |
@@ -91,7 +91,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: update-from-upstream
           path: ${{ runner.temp }}/handoff
