@@ -51,7 +51,9 @@ describe("AccountBadge", () => {
   });
 
   it("prefers the local logo over the remote one for a known bank", () => {
-    render(<AccountBadge label="x" bank="Fineco" logo="https://enablebanking.com/brands/IT/Fineco/" />);
+    render(
+      <AccountBadge label="x" bank="Fineco" logo="https://enablebanking.com/brands/IT/Fineco/" />,
+    );
     expect(screen.getByRole("img").getAttribute("src")).toBe("/banks/fineco.jpg");
   });
 
@@ -63,7 +65,9 @@ describe("AccountBadge", () => {
   });
 
   it("falls back to the monogram when the remote logo fails to load", () => {
-    render(<AccountBadge label="x" bank="Intesa" logo="https://enablebanking.com/brands/IT/Gone/" />);
+    render(
+      <AccountBadge label="x" bank="Intesa" logo="https://enablebanking.com/brands/IT/Gone/" />,
+    );
     fireEvent.error(screen.getByRole("img", { name: "Intesa" }));
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText("I")).toBeInTheDocument();
