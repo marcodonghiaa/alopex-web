@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ListFilter } from "lucide-react";
+import { CalendarDays, ListFilter } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
+import { fieldClass, Select } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { UNCATEGORIZED } from "@/lib/transactions";
+import { formatDayHeading, UNCATEGORIZED } from "@/lib/transactions";
 
 export interface FilterSheetProps {
   category: string;
@@ -103,15 +104,12 @@ export function FilterSheet(p: FilterSheetProps) {
               </Select>
             </Labeled>
             <Labeled label="Day" htmlFor="filter-day">
-              <Input
+              <DayInput
                 id="filter-day"
-                onGround
-                type="date"
                 value={p.day}
                 min={p.minDay}
                 max={p.maxDay}
-                onChange={(e) => p.onDay(e.target.value)}
-                className="px-4"
+                onChange={p.onDay}
               />
             </Labeled>
             {p.banks.length > 1 && (
@@ -170,5 +168,54 @@ export function FilterSheet(p: FilterSheetProps) {
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+/**
+ * The day filter: "Any day" or "Mon 9 Nov" in the app's own date format, not the browser's raw
+ * mm/dd/yyyy. The real date field lies over it, invisible, so a tap still opens the system picker.
+ */
+export function DayInput({
+  value,
+  onChange,
+  className,
+  ...props
+}: {
+  id?: string;
+  value: string;
+  min?: string | undefined;
+  max?: string | undefined;
+  onChange: (day: string) => void;
+  className?: string;
+  "aria-label"?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        fieldClass(true),
+        "relative flex items-center px-4 focus-within:outline-2 focus-within:outline-ring",
+        className,
+      )}
+    >
+      <span aria-hidden className={cn("flex-1 truncate", !value && "text-muted-foreground")}>
+        {value ? formatDayHeading(value) : "Any day"}
+      </span>
+      <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <input
+        type="date"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        // Desktop browsers open their picker only from the small icon: open it from anywhere.
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker?.();
+          } catch {
+            // Not allowed here (e.g. inside a cross-origin frame): typing still works.
+          }
+        }}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        {...props}
+      />
+    </div>
   );
 }

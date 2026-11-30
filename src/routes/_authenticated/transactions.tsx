@@ -1,16 +1,24 @@
 import { dateLocale } from "@/lib/locale";
 import { fetchSplitContacts } from "@/lib/splits";
 import { EmptyState } from "@/components/empty-state";
-import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { makeRuleAction } from "@/lib/rules";
 import { rulesQuery } from "@/lib/rules-query";
 import { accountName, bankOf } from "@/components/bank-badge";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Trash2 } from "lucide-react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
+import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
-import { SectionTitle } from "@/components/ui/grouped-list";
+import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
 import { Alert } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -23,6 +31,7 @@ import {
   filterTransactions,
   formatDayHeading,
   formatEur,
+  monthParam,
   groupByDay,
   selectedOnly,
   isPaidForOthers,
@@ -60,6 +69,8 @@ import {
 } from "@/lib/transfer-review";
 import { AddTransaction } from "@/components/transactions/add-transaction";
 import { ImportStatement } from "@/components/transactions/import-statement";
+import { AddMenu } from "@/components/transactions/add-menu";
+import { PhoneBarTitle } from "@/components/phone-bar-action";
 import {
   useBulkCategoryMutation,
   useDeleteMutation,
@@ -80,7 +91,7 @@ import {
 } from "@/components/transactions/transaction-views";
 import { WorthItSpotlight } from "@/components/transactions/worth-it";
 import { MonthSwitcher } from "@/components/month-switcher";
-import { FilterSheet } from "@/components/transactions/filter-sheet";
+import { DayInput, FilterSheet } from "@/components/transactions/filter-sheet";
 import { RECURRING_KEY, refreshRecurring } from "@/lib/use-recurring-streams";
 import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 
@@ -305,6 +316,9 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
   const restoreTransfer = useFlowMutation(queryClient, listKey);
   const changeAmount = useManualAmountMutation(queryClient);
   const [showTransfers, setShowTransfers] = useState(false);
+  // Opened from the phone "+" sheet as well as their own desktop buttons.
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [showForOthers, setShowForOthers] = useState(false);
 
   const bulkUpdateCategory = useBulkCategoryMutation(queryClient, listKey, () =>
@@ -660,6 +674,7 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
     month: "long",
     year: "numeric",
   });
+  const monthShort = month.toLocaleDateString(dateLocale(), { month: "short", year: "numeric" });
 
   const currentMonthStart = startOfMonth(new Date());
   const canGoNext = month < currentMonthStart;
@@ -731,6 +746,7 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
         onClose={() => setSpotlightTx(null)}
       />
 
+      <PhoneBarTitle>{query ? "Activity · All months" : `Activity · ${monthShort}`}</PhoneBarTitle>
       <header className="mb-8 flex items-start justify-between gap-3">
         <div className="min-w-0">
           {/* The phone tab says Activity, so its large title does too; the desktop nav says Transactions. */}
@@ -739,10 +755,21 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
             <span className="hidden md:inline">Transactions</span>
           </h1>
         </div>
+        {/* Desktop: both buttons here. Phone: "+" in the top bar, with Import inside its sheet. */}
         <div className="flex shrink-0 gap-2">
-          <ImportStatement />
-          <AddTransaction today={formatISODate(new Date())} />
+          <ImportStatement
+            open={importing}
+            onOpenChange={setImporting}
+            triggerClassName="max-md:hidden"
+          />
+          <AddTransaction
+            today={formatISODate(new Date())}
+            open={adding}
+            onOpenChange={setAdding}
+            triggerClassName="max-md:hidden"
+          />
         </div>
+        <AddMenu onAdd={() => setAdding(true)} onImport={() => setImporting(true)} />
       </header>
 
       {txQuery.isError && (
@@ -783,13 +810,24 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
       >
         {inOut && !(query && txLoading) && (
           <>
-            In{" "}
-            <span className="font-figure text-foreground">{formatEur(inOut.income_eur ?? 0)}</span>
-            {" · "}
+            {/* The list's own total first. Income isn't listed here (this page is spending),
+                so In opens the Income page. */}
             Out{" "}
             <span className="font-figure text-foreground">
               {formatEur(inOut.expenses_eur ?? 0)}
             </span>
+            {" · "}
+            <Link
+              to="/income"
+              search={query ? {} : { month: monthParam(month) }}
+              className="-my-3 inline-block py-3 underline-offset-4 hover:underline"
+            >
+              In{" "}
+              <span className="font-figure text-foreground">
+                {formatEur(inOut.income_eur ?? 0)}
+              </span>
+              <ChevronRight aria-hidden className="ml-0.5 inline size-3.5 align-[-0.125em]" />
+            </Link>
             {searchCapped && ` · Newest ${SEARCH_LIMIT} matches. Type more to narrow it.`}
           </>
         )}
@@ -877,15 +915,13 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
               ))}
             </Select>
           )}
-          <Input
-            onGround
-            type="date"
+          <DayInput
             value={day}
             min={monthDays.min}
             max={monthDays.max}
-            onChange={(e) => setDay(e.target.value)}
+            onChange={setDay}
             aria-label="Filter by day"
-            className="w-auto px-4"
+            className="w-36"
           />
         </div>
       </div>
@@ -1040,59 +1076,58 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
         </div>
       </section>
 
-      {/* A failed load hides the list, so the section goes with it. */}
-      {!txQuery.isError && forOthers.length > 0 && (
-        <>
-          {!forOthersForced && (
-            <Button
+      {/* What the list leaves out, as rows at its end (iOS list rows, not loose buttons). A failed
+          load hides the list, so the paid-for-others row goes with it. */}
+      {((!txQuery.isError && forOthers.length > 0 && !forOthersForced) || transfers.length > 0) && (
+        <GroupedList className="mt-5">
+          {!txQuery.isError && forOthers.length > 0 && !forOthersForced && (
+            <ToggleRow
               ref={forOthersToggle}
-              variant="quiet"
-              size="sm"
+              label="Paid for others"
+              count={forOthers.length}
+              open={forOthersOpen}
+              aria-label={`${forOthersOpen ? "Hide" : "Show"} ${forOthers.length} charge${
+                forOthers.length === 1 ? "" : "s"
+              } paid for others`}
               onClick={() => {
                 setShowForOthers(!forOthersOpen);
                 if (!forOthersOpen) focusForOthersHeading();
               }}
-              aria-expanded={forOthersOpen}
-              className="mt-4 min-h-11 px-4"
-            >
-              {forOthersOpen ? "Hide" : "Show"} {forOthers.length} charge
-              {forOthers.length === 1 ? "" : "s"} paid for others
-            </Button>
+            />
           )}
-          {forOthersOpen && (
-            <section
-              aria-labelledby="paid-for-others-phone"
-              className="mt-2 overflow-hidden rounded-lg bg-card md:hidden"
-            >
-              <div className="px-4 py-3">{forOthersHeading("paid-for-others-phone")}</div>
-              {/* Cards carry no date, so they are grouped by day like the main list. */}
-              {groupByDay(forOthers).map((group) => (
-                <div key={group.day ?? "none"} className="border-t">
-                  <p className="px-4 pt-3 text-xs font-medium text-muted-foreground">
-                    {formatDayHeading(group.day)}
-                  </p>
-                  <ul className="divide-y divide-hairline">
-                    {group.rows.map((tx) => (
-                      <TransactionCardView key={txId(tx)} {...viewProps(tx)} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </section>
+          {transfers.length > 0 && (
+            <ToggleRow
+              label="Transfers"
+              count={transfers.length}
+              open={showTransfers}
+              aria-label={`${showTransfers ? "Hide" : "Show"} ${transfers.length} transfer${
+                transfers.length === 1 ? "" : "s"
+              }`}
+              onClick={() => setShowTransfers((v) => !v)}
+            />
           )}
-        </>
+        </GroupedList>
       )}
-
-      {transfers.length > 0 && (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => setShowTransfers((v) => !v)}
-          className="mt-4 min-h-11 px-4"
+      {!txQuery.isError && forOthers.length > 0 && forOthersOpen && (
+        <section
+          aria-labelledby="paid-for-others-phone"
+          className="mt-4 overflow-hidden rounded-lg bg-card md:hidden"
         >
-          {showTransfers ? "Hide" : "Show"} {transfers.length} transfer
-          {transfers.length === 1 ? "" : "s"}
-        </Button>
+          <div className="px-4 py-3">{forOthersHeading("paid-for-others-phone")}</div>
+          {/* Cards carry no date, so they are grouped by day like the main list. */}
+          {groupByDay(forOthers).map((group) => (
+            <div key={group.day ?? "none"} className="border-t">
+              <p className="px-4 pt-3 text-xs font-medium text-muted-foreground">
+                {formatDayHeading(group.day)}
+              </p>
+              <ul className="divide-y divide-hairline">
+                {group.rows.map((tx) => (
+                  <TransactionCardView key={txId(tx)} {...viewProps(tx)} />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
       )}
       {showTransfers && transfers.length > 0 && (
         <TransfersSection
@@ -1105,5 +1140,30 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
         />
       )}
     </div>
+  );
+}
+
+/** A list row that shows or hides a section under the list: label, count, and a chevron that
+ *  turns down while the section is open. */
+function ToggleRow({
+  label,
+  count,
+  open,
+  ...props
+}: ComponentProps<"button"> & { label: string; count: number; open: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[0.9375rem] text-foreground hover:bg-accent active:bg-accent"
+      {...props}
+    >
+      <span className="flex-1">{label}</span>
+      <span className="font-figure text-sm text-muted-foreground">{count}</span>
+      <ChevronRight
+        aria-hidden
+        className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")}
+      />
+    </button>
   );
 }

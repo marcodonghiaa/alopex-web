@@ -46,9 +46,25 @@ const sourceFromFile = (name: string) => (/^[A-Za-z]+/.exec(name)?.[0] ?? "").sl
 // Adds the transactions of a bank statement saved as CSV or PDF. Rows already in the app are left
 // out, so importing the same file twice adds nothing. With a label the trigger is a full button
 // (Settings › Import); without, an icon (the Activity header).
-export function ImportStatement({ label }: { label?: string } = {}) {
+export function ImportStatement({
+  label,
+  open: shownFromOutside,
+  onOpenChange,
+  triggerClassName,
+}: {
+  label?: string;
+  /** Opened from elsewhere too (the phone "+" sheet); the trigger is then the desktop one. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  triggerClassName?: string;
+} = {}) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shownFromOutside ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [text, setText] = useState<string | null>(null);
   const [statement, setStatement] = useState<Statement | null>(null);
   const [headers, setHeaders] = useState<Array<string>>([]);
@@ -223,7 +239,11 @@ export function ImportStatement({ label }: { label?: string } = {}) {
       ) : (
         <DialogTrigger
           aria-label="Import statement"
-          className={cn(buttonVariants({ variant: "quiet", size: "icon" }), "[&_svg]:size-5")}
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "icon" }),
+            "[&_svg]:size-5",
+            triggerClassName,
+          )}
         >
           <FileUp className="size-5" />
         </DialogTrigger>

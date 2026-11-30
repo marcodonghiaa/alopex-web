@@ -116,7 +116,7 @@ export function NoteEditor({
             });
           }
         }}
-        className={cn(fieldClass(), "h-auto min-h-11 resize-y py-2.5")}
+        className={cn(fieldClass(), "h-auto min-h-11 resize-none py-2.5 [field-sizing:content]")}
       />
       <p aria-live="polite" className="min-h-4 text-xs text-muted-foreground">
         {saved && "Saved"}

@@ -23,6 +23,15 @@ describe("NoteEditor", () => {
 
 // polish-4 #14: on a phone the sheet covers the row, so nothing showed that a note saved.
 // fails_when=a saved note gives no sign, or a failed one says "Saved"
+// Audit A9: the note showed a desktop resize grip; it grows with its text instead.
+// fails_when=the note gets its resize grip back
+describe("NoteEditor field", () => {
+  it("has no resize grip and grows with its text", () => {
+    render(<NoteEditor note="old" onSave={vi.fn()} saving={false} />);
+    expect(screen.getByRole("textbox")).toHaveClass("resize-none", "[field-sizing:content]");
+  });
+});
+
 describe("NoteEditor saved hint", () => {
   it("says Saved after a save succeeds, and not after one fails", async () => {
     const onSave = vi.fn((n: string | null) => Promise.resolve(n !== "bad"));

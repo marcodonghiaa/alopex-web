@@ -144,8 +144,10 @@ describe("Bank card rows", () => {
     expect(await screen.findByRole("checkbox", { name: "Select" })).toBeInTheDocument();
   });
 
-  // iOS view board: a Revolut-style header with the merchant's initial, the amount and the day.
-  it("opens on a header with the merchant initial, amount, and date with account", async () => {
+  // iOS view board: a Revolut-style header with the row's category icon, the amount and the day.
+  // Audit A6: the sheet showed a letter while the row showed the category icon.
+  // fails_when=the sheet header loses the row's category avatar
+  it("opens on a header with the row's category icon, amount, and date with account", async () => {
     render(
       <ul>
         <TransactionCardView {...bankProps()} />
@@ -153,8 +155,30 @@ describe("Bank card rows", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Uber/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByTestId("merchant-initial")).toHaveTextContent("U");
+    const tx = bankProps().tx;
+    expect(dialog.querySelector(`[data-category="${tx.category ?? ""}"]`)).not.toBeNull();
     expect(within(dialog).getByText(/Revolut USD/)).toBeInTheDocument();
+  });
+
+  // Audit A3: four value styles in one list (coloured chip, outlined chip, dashed chip, plain
+  // text) and ⋯ on the left where iOS puts Cancel.
+  // fails_when=a sheet value drops the shared muted-text-and-chevron look, or ⋯ leaves the right
+  it("shows every sheet value one way, with ⋯ beside the close button", async () => {
+    render(
+      <ul>
+        <TransactionCardView {...bankProps()} />
+      </ul>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Uber/ }));
+    const dialog = await screen.findByRole("dialog");
+    for (const name of [/Rename/, /Change category/, /Change type/, /Split Uber/]) {
+      const trigger = within(dialog).getByRole("button", { name });
+      expect(
+        trigger.querySelector(".text-muted-foreground > svg.lucide-chevron-right"),
+      ).not.toBeNull();
+    }
+    expect(within(dialog).getByRole("button", { name: /Split Uber/ })).toHaveTextContent("Add");
+    expect(within(dialog).getByRole("button", { name: "More actions" })).toHaveClass("right-12");
   });
 
   // protects=renaming one bank charge without renaming the others; fails_when=the sheet's rename has no "Only this one"
@@ -279,6 +303,32 @@ describe("Table row noise", () => {
     const p = bank();
     renderRow({ ...p, tx: { ...p.tx, worth_it: "no" } });
     expect(screen.queryByText(/worth it/i)).toBeNull();
+  });
+
+  // Audit A4: bold "Worth it?" read as a button, and showed on pending rows that can't answer.
+  // fails_when=the hint is plain bold text again, or shows on a pending row
+  it("marks an open question with a small badge, never on a pending row", () => {
+    const p = bank();
+    const { unmount } = renderRow(p);
+    expect(screen.getByText("Worth it?")).toHaveClass("rounded-full", "text-ember-text");
+    unmount();
+    renderRow({ ...p, tx: { ...p.tx, pending: true } });
+    expect(screen.queryByText("Worth it?")).toBeNull();
+  });
+
+  // Audit A5: "One-time" on every desktop row was noise; only a subscription is worth saying.
+  // fails_when=the default type shows again, or Subscription stops showing (desktop or phone)
+  it("names the type only when it's a subscription, on desktop and phone", () => {
+    const p = bank();
+    const { unmount } = renderRow({ ...p, tx: { ...p.tx, transaction_type: "One-time" } });
+    expect(screen.queryByText(/One-time/)).toBeNull();
+    unmount();
+    const sub = { ...p, tx: { ...p.tx, transaction_type: "Subscription" } };
+    const second = renderRow(sub);
+    expect(screen.getByText(/Shopping · Subscription/)).toBeInTheDocument();
+    second.unmount();
+    render(<TransactionCardView {...sub} />);
+    expect(screen.getByText(/Shopping · Subscription/)).toBeInTheDocument();
   });
 
   it("card shows the open question but not a recorded answer", () => {

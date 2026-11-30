@@ -9,7 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { categoryColor, UNCATEGORIZED_LABEL } from "@/lib/categories";
+import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { cleanMerchantName } from "@/lib/merchant-name";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -77,13 +77,23 @@ export interface TransactionViewProps {
   onOpenChange?: (open: boolean) => void;
 }
 
+/** "Subscription" when the row is one; the default (One-time) is said by nothing, on every row. */
+const typeNote = (tx: TransactionRow): string | null =>
+  tx.transaction_type === "Subscription" ? "Subscription" : null;
+
 /** "#trip #work", or "" without tags. */
 const tagLine = (tx: TransactionRow): string => (tx.tags ?? []).map((t) => `#${t}`).join(" ");
 
 /** An open "worth it?" question: a hint on the row, answered in the row's sheet. */
 function WorthItHint({ tx }: { tx: TransactionRow }) {
-  if (isSplitwiseShare(tx) || !isWorthItEligible(tx)) return null;
-  return <span className="shrink-0 font-medium text-primary">Worth it?</span>;
+  // Pending: the bank hasn't confirmed it, and its sheet can't answer yet.
+  if (tx.pending || isSplitwiseShare(tx) || !isWorthItEligible(tx)) return null;
+  // A small badge, not bold text: it marks the row, the answer is in the row's sheet.
+  return (
+    <span className="shrink-0 rounded-full bg-ember-soft px-1.5 py-px text-[0.6875rem] leading-4 font-medium text-ember-text">
+      Worth it?
+    </span>
+  );
 }
 
 /** Signed amount in the transaction's own currency, with the euro value under it if foreign.
@@ -178,20 +188,13 @@ function TransactionEditSheet({
           className="mx-auto mt-2 h-1 w-9 rounded-full bg-muted-foreground/40 md:hidden"
         />
         {/* Revolut-style header (iOS view board): initial, name, the amount large, then the day. */}
+        {/* Beside ✕, where iOS keeps a sheet's buttons. */}
+        {!share && !tx.pending && (
+          <SheetMoreMenu selected={p.selected} onToggleSelect={p.onToggleSelect} />
+        )}
         <SheetHeader className="relative items-center px-12 pt-4 pb-5 text-center md:pt-8">
-          {!share && !tx.pending && (
-            <SheetMoreMenu selected={p.selected} onToggleSelect={p.onToggleSelect} />
-          )}
-          <span
-            data-testid="merchant-initial"
-            aria-hidden
-            className="flex size-14 items-center justify-center rounded-full text-xl font-semibold text-foreground"
-            style={{
-              backgroundColor: `color-mix(in oklab, ${categoryColor(tx.category)} 22%, var(--color-card))`,
-            }}
-          >
-            {name === "—" ? "?" : name.charAt(0).toUpperCase()}
-          </span>
+          {/* The row's own category icon, larger: the same object, row to sheet. */}
+          <CategoryAvatar category={tx.category} size="lg" />
           <SheetTitle className="mt-2 max-w-full truncate text-base font-medium">{name}</SheetTitle>
           <div className="mt-1">
             <AmountText tx={tx} large />
@@ -234,6 +237,7 @@ function TransactionEditSheet({
                   onSave={p.onRename}
                   saving={p.savingRename}
                   scoped={!share}
+                  asValue
                 />
               </Field>
               {p.onSaveAmount && (
@@ -251,15 +255,20 @@ function TransactionEditSheet({
                   tx={tx}
                   onSelect={(c) => p.onSelectCategory(c, { inSheet: true })}
                   saving={p.savingCategory}
+                  variant="value"
                 />
               </Field>
               {p.makeRule && (
                 <button
                   type="button"
                   onClick={p.makeRule.onClick}
-                  className="flex min-h-12 w-full items-center px-4 text-left text-sm font-medium hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="flex min-h-12 w-full items-center justify-between gap-4 px-4 text-left text-sm text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-accent"
                 >
                   {p.makeRule.label}
+                  <ChevronRight
+                    aria-hidden
+                    className="-mr-1 size-4 text-muted-foreground opacity-60"
+                  />
                 </button>
               )}
               {!share && (
@@ -345,12 +354,12 @@ function SheetMoreMenu({
           variant="ghost"
           size="icon"
           aria-label="More actions"
-          className="absolute top-2 left-2 size-11"
+          className="absolute top-1 right-12 size-11"
         >
           <MoreHorizontal />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-56 p-1">
+      <PopoverContent align="end" className="w-56 p-1">
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-sm px-3 text-sm hover:bg-accent">
           <span>Select</span>
           <input
@@ -402,7 +411,7 @@ export function TransactionRowView(props: TransactionViewProps) {
   const notes = [
     pending ? "Pending" : null,
     tx.category ?? UNCATEGORIZED_LABEL,
-    tx.transaction_type,
+    typeNote(tx),
     splitNote(tx),
     tagLine(tx) || null,
   ].filter(Boolean);
@@ -581,6 +590,7 @@ function BookedCardView(props: TransactionViewProps) {
           <span className="truncate">
             {[
               tx.category ?? UNCATEGORIZED_LABEL,
+              typeNote(tx),
               tx.flow_type === "refunded" ? "Refunded" : null,
               splitNote(tx),
               tagLine(tx) || null,
