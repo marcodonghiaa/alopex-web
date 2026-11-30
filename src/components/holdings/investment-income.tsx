@@ -73,18 +73,22 @@ export function InvestmentIncome({
   const year = incomeAndCosts(mine, trades, `${today.slice(0, 4)}-01-01`);
   const rows = incomeRows(all);
   if (rows.length === 0) return null;
+  // Nothing this year: one plain column of amounts, not a column of dashes beside it.
+  const showYear = rows.some((r) => incomeValue(year, r) !== 0);
   return (
     <section aria-label="Income and costs" className="my-6">
       <SectionTitle>Income and costs</SectionTitle>
       <GroupedList>
         {/* One table: the columns line up row to row, and a screen reader names each amount's column. */}
         <table aria-label="Income and costs" className="w-full border-collapse text-[0.9375rem]">
-          <thead className="text-xs text-muted-foreground">
+          <thead className={showYear ? "text-xs text-muted-foreground" : "sr-only"}>
             <tr>
               <td className="py-2 pl-4" />
-              <th scope="col" className="py-2 pl-6 text-right font-normal">
-                This year
-              </th>
+              {showYear && (
+                <th scope="col" className="py-2 pl-6 text-right font-normal">
+                  This year
+                </th>
+              )}
               <th scope="col" className="py-2 pr-4 pl-6 text-right font-normal">
                 All time
               </th>
@@ -92,18 +96,23 @@ export function InvestmentIncome({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.field} className="h-11 border-t border-hairline">
+              <tr
+                key={r.field}
+                className={`h-11 border-t border-hairline ${showYear ? "" : "first:border-t-0"}`}
+              >
                 <th scope="row" className="pl-4 text-left font-normal text-foreground">
                   {r.label}
                 </th>
-                <td className="pl-6 text-right font-figure whitespace-nowrap">
-                  {/* None this year is "none", not an amount. */}
-                  {incomeValue(year, r) === 0 ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : (
-                    formatIncome(incomeValue(year, r))
-                  )}
-                </td>
+                {showYear && (
+                  <td className="pl-6 text-right font-figure whitespace-nowrap">
+                    {/* None this year is "none", not an amount. */}
+                    {incomeValue(year, r) === 0 ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      formatIncome(incomeValue(year, r))
+                    )}
+                  </td>
+                )}
                 <td className="pr-4 pl-6 text-right font-figure whitespace-nowrap">
                   {formatIncome(r.value)}
                 </td>

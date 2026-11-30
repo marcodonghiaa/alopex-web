@@ -39,6 +39,8 @@ describe("HoldingRow", () => {
     expect(within(sheet).getByText("Price")).toBeInTheDocument();
     expect(within(sheet).getByText("€102.83")).toBeInTheDocument();
     expect(within(sheet).getByText("€1,234.00")).toBeInTheDocument();
+    // Crypto audit C2: the return shows once, on its own line, not also under the value.
+    expect(within(sheet).queryByText("+4.00%")).not.toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

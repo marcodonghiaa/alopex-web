@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { CoinAvatar } from "@/components/coin-avatar";
 import { colorsForAssets } from "@/lib/crypto-colors";
 import { supabase } from "@/integrations/supabase/client";
-import { currentValueEur, isEditableCryptoSource, priceEur } from "@/lib/holdings";
+import { currentValueEur, isEditableCryptoSource, priceEur, sourceLabel } from "@/lib/holdings";
 import { AddHoldingPanel } from "@/components/holdings/add-holding-panel";
 import { AddHoldingSheet } from "@/components/holdings/add-holding-sheet";
 import { SoldHoldings } from "@/components/holdings/sold-holdings";
@@ -14,7 +14,7 @@ import { HeadlineFigure } from "@/components/headline-figure";
 import { ShareBar } from "@/components/share-bar";
 import { Alert } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { GroupedList } from "@/components/ui/grouped-list";
+import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
 import { RangeChange, ValueHistoryChart, rangeChip } from "@/components/value-history";
 import { DetailRow, HoldingRow } from "@/components/holdings/holding-row";
 import { InvestingSwitch } from "@/components/investing-switch";
@@ -154,6 +154,11 @@ function CryptoPage() {
   const [showSmall, setShowSmall] = useState(false);
   const { shown, small } = useMemo(() => splitSmallBalances(assets), [assets]);
   const listed = showSmall ? assets : shown;
+  // The sync note only means something when a coin comes from Coinbase.
+  const smallLabel = showSmall
+    ? "Hide small balances"
+    : `Show ${small.length} small ${small.length === 1 ? "balance" : "balances"} (under €1)`;
+  const hasCoinbase = rows.some((row) => row.source === "Coinbase");
   const assetColors = useMemo(() => colorsForAssets(assets.map((a) => a.symbol)), [assets]);
 
   const totalEur = useMemo(() => assets.reduce((sum, a) => sum + a.valueEur, 0), [assets]);
@@ -169,14 +174,18 @@ function CryptoPage() {
       <InvestingSwitch current="/crypto" />
       {/* Titled like Net Worth and the Breakdown card (iOS view board). On a phone the top bar and
           the switch above already name the page, and the range line shows a scrubbed day. */}
-      <header className="mb-3 text-lg max-md:sr-only">
-        <h1 className="inline font-semibold text-foreground">Crypto</h1>
-        {scrubbed && (
-          <span className="text-[0.9375rem] text-muted-foreground">
-            {" "}
-            · {formatDay(scrubbed.snapshot_date)}
-          </span>
-        )}
+      <header className="mb-3 flex items-center justify-between gap-3 text-lg max-md:sr-only">
+        <div>
+          <h1 className="inline font-semibold text-foreground">Crypto</h1>
+          {scrubbed && (
+            <span className="text-[0.9375rem] text-muted-foreground">
+              {" "}
+              · {formatDay(scrubbed.snapshot_date)}
+            </span>
+          )}
+        </div>
+        {/* Phone: its "+" goes to the top bar. Desktop: an Add button here, the same sheet. */}
+        <AddHoldingSheet kind="crypto" perf={perf} />
       </header>
 
       {query.isError && (
@@ -213,15 +222,15 @@ function CryptoPage() {
           <div>
             <ShareBar
               title="Allocation by holding"
-              shares={assets.map((a, i) => ({
+              // The coins listed below: a hidden small balance would only add a "0.0%".
+              shares={listed.map((a) => ({
                 label: a.symbol,
                 value: a.valueEur,
-                color: assetColors[i] ?? "var(--color-muted-foreground)",
+                color: assetColors[assets.indexOf(a)] ?? "var(--color-muted-foreground)",
               }))}
             />
           </div>
         )}
-        <p className="mt-4 max-w-2xl text-sm text-muted-foreground">Coinbase syncs daily.</p>
       </section>
 
       {query.isPending ? (
@@ -247,7 +256,9 @@ function CryptoPage() {
                     <th className="px-4 py-3 font-medium sm:px-5">Holding</th>
                     <th className="px-4 py-3 font-medium sm:px-5">Amount</th>
                     <th className="px-4 py-3 font-medium sm:px-5">Price</th>
-                    <th className="px-4 py-3 text-right font-medium sm:px-5">Return</th>
+                    <th className="px-4 py-3 text-right font-medium sm:px-5">
+                      Return since purchase
+                    </th>
                     <th className="px-4 py-3 text-right font-medium sm:px-5">Value</th>
                     <th className="w-24 px-2 py-3">
                       <span className="sr-only">Actions</span>
@@ -281,7 +292,7 @@ function CryptoPage() {
                                   key={s.source}
                                   className="inline-flex items-center rounded-sm bg-muted px-2 py-0.5 text-xs text-muted-foreground"
                                 >
-                                  {s.source}: {formatQuantity(s.amount, 8)}
+                                  {sourceLabel(s.source)}: {formatQuantity(s.amount, 8)}
                                 </span>
                               ))}
                             </div>
@@ -324,7 +335,14 @@ function CryptoPage() {
             </div>
           </section>
 
-          {/* Mobile rows: coin and amount left, value and return right; tap for price and edit */}
+          {/* Mobile rows: coin and amount left, value and return right; tap for price and edit.
+              The title says once what the green and red under each value measure. */}
+          <SectionTitle
+            className="md:hidden"
+            action={<span className="text-xs text-muted-foreground">Return since purchase</span>}
+          >
+            Coins
+          </SectionTitle>
           <GroupedList className="md:hidden">
             {listed.map((asset) => (
               <HoldingRow
@@ -344,7 +362,7 @@ function CryptoPage() {
                 <DetailRow label="Price">
                   <span className="font-figure">{formatPrice(asset)}</span>
                 </DetailRow>
-                <DetailRow label="Return">
+                <DetailRow label="Return since purchase">
                   <ReturnDetail
                     perf={perf}
                     holdingKey={asset.symbol}
@@ -354,7 +372,7 @@ function CryptoPage() {
                 </DetailRow>
                 {/* One line per source; the ones you entered yourself can be edited. */}
                 {asset.bySource.map((s) => (
-                  <DetailRow key={s.source} label={s.source}>
+                  <DetailRow key={s.source} label={sourceLabel(s.source)}>
                     <span className="font-figure">
                       {formatQuantity(s.amount, 8)} {asset.symbol}
                     </span>
@@ -368,12 +386,16 @@ function CryptoPage() {
                       <EditHolding
                         target={{ kind: "crypto", symbol: asset.symbol, source: s.source }}
                         name={
-                          asset.bySource.length > 1 ? `${asset.name} (${s.source})` : asset.name
+                          asset.bySource.length > 1
+                            ? `${asset.name} (${sourceLabel(s.source)})`
+                            : asset.name
                         }
                         quantity={s.amount}
                         tradesMatch={tradesMatchHeld(perf, asset.symbol)}
                         label={
-                          asset.bySource.length > 1 ? `Edit ${s.source} amount` : "Edit amount"
+                          asset.bySource.length > 1
+                            ? `Edit ${sourceLabel(s.source)} amount`
+                            : "Edit amount"
                         }
                       />
                     </div>
@@ -389,30 +411,36 @@ function CryptoPage() {
                 </div>
               </HoldingRow>
             ))}
+            {/* The list's last row on a phone, as iOS lists end with "Show more". */}
+            {small.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowSmall((v) => !v)}
+                aria-expanded={showSmall}
+                className="flex min-h-11 w-full items-center px-4 text-left text-[0.9375rem] text-muted-foreground transition-colors hover:bg-accent"
+              >
+                {smallLabel}
+              </button>
+            )}
           </GroupedList>
           {small.length > 0 && (
             <button
               type="button"
               onClick={() => setShowSmall((v) => !v)}
               aria-expanded={showSmall}
-              className="mt-3 inline-flex min-h-11 items-center text-sm text-muted-foreground underline decoration-hairline underline-offset-4 hover:text-foreground"
+              className="mt-3 inline-flex min-h-11 items-center text-sm text-muted-foreground underline decoration-hairline underline-offset-4 hover:text-foreground max-md:hidden"
             >
-              {showSmall
-                ? "Hide small balances"
-                : `Show ${small.length} small ${small.length === 1 ? "balance" : "balances"} (under €1)`}
+              {smallLabel}
             </button>
+          )}
+          {hasCoinbase && (
+            <p className="mt-2 px-4 text-xs text-muted-foreground md:px-0">Coinbase syncs daily.</p>
           )}
         </>
       )}
 
-      <AddHoldingSheet kind="crypto" perf={perf} />
-
-      {/* On a phone, with something held, adding and importing live behind the top bar's "+". */}
-      {!query.isPending && (
-        <div className={assets.length > 0 ? "max-md:hidden" : undefined}>
-          <TradesImport perf={perf} />
-        </div>
-      )}
+      {/* With something held, adding and importing live behind the "+" (phone) or Add (desktop). */}
+      {!query.isPending && assets.length === 0 && <TradesImport perf={perf} />}
 
       {/* Under the holdings and the import that fills it: the holdings are the everyday task. */}
       {!query.isPending && (
@@ -430,7 +458,7 @@ function CryptoPage() {
             ? [
                 {
                   key: `${row.asset_symbol}:${row.source}`,
-                  name: `${row.name ?? row.asset_symbol} (${row.source})`,
+                  name: `${row.name ?? row.asset_symbol} (${sourceLabel(row.source)})`,
                   target: { kind: "crypto" as const, symbol: row.asset_symbol, source: row.source },
                 },
               ]
@@ -438,9 +466,9 @@ function CryptoPage() {
         )}
       />
 
-      {!query.isPending && (
-        <div className={assets.length > 0 ? "mt-6 max-md:hidden" : "mt-6"}>
-          <AddHoldingPanel kind="crypto" defaultOpen={assets.length === 0} />
+      {!query.isPending && assets.length === 0 && (
+        <div className="mt-6">
+          <AddHoldingPanel kind="crypto" defaultOpen />
         </div>
       )}
     </div>
@@ -450,13 +478,15 @@ function CryptoPage() {
 // One edit control per source you entered yourself; Coinbase amounts come from the sync.
 function AssetEdits({ asset, tradesMatch }: { asset: AssetGroup; tradesMatch: boolean }) {
   const editable = asset.bySource.filter((s) => isEditableCryptoSource(s.source));
+  // A synced coin has no edit: keep its slot, so the Trades icons line up row to row.
+  if (editable.length === 0) return <span aria-hidden className="inline-block size-11 shrink-0" />;
   return (
     <>
       {editable.map((s) => (
         <EditHolding
           key={s.source}
           target={{ kind: "crypto", symbol: asset.symbol, source: s.source }}
-          name={asset.bySource.length > 1 ? `${asset.name} (${s.source})` : asset.name}
+          name={asset.bySource.length > 1 ? `${asset.name} (${sourceLabel(s.source)})` : asset.name}
           quantity={s.amount}
           tradesMatch={tradesMatch}
         />
