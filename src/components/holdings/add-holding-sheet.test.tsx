@@ -36,8 +36,24 @@ describe("AddHoldingSheet", () => {
 
   it("leaves the import out until returns have loaded", async () => {
     renderWithBar({ ...(perf as object), isPending: true } as never);
-    await userEvent.click(await screen.findByRole("button", { name: "Add an investment" }));
+    await userEvent.click(
+      await within(screen.getByTestId("bar")).findByRole("button", { name: "Add an investment" }),
+    );
     const sheet = await screen.findByRole("dialog", { name: "Add an investment" });
     expect(within(sheet).queryByRole("button", { name: /Import trades/ })).toBeNull();
+  });
+
+  // Crypto audit C8: desktop had a bare import link and an accordion at the page's foot.
+  // fails_when=desktop has no Add button beside the title, or it opens something else
+  it("on desktop, an Add button where it sits opens the same sheet", async () => {
+    renderWithBar();
+    const bar = screen.getByTestId("bar");
+    const add = screen
+      .getAllByRole("button", { name: /Add an investment/ })
+      .find((b) => !bar.contains(b));
+    expect(add).toBeDefined();
+    await userEvent.click(add!);
+    const sheet = await screen.findByRole("dialog", { name: "Add an investment" });
+    expect(within(sheet).getByPlaceholderText("Name, ticker or ISIN")).toBeInTheDocument();
   });
 });
