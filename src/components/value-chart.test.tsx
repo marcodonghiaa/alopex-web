@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
-import { isVerticalSwipe, latestDot, startValue, ValueChart } from "./value-chart";
+import { isVerticalSwipe, latestDot, paddedDomain, startValue, ValueChart } from "./value-chart";
 
 // jsdom has no layout (nor ResizeObserver): the chart itself isn't needed, only its wrapper.
 vi.mock("recharts", async (importOriginal) => ({
@@ -69,5 +69,16 @@ describe("startValue", () => {
   });
   it("is nothing when no day has a value", () => {
     expect(startValue([row(null)], "v")).toBeUndefined();
+  });
+});
+
+// Portfolio audit P5: the line fills the chart instead of sitting under a band of empty space.
+describe("paddedDomain", () => {
+  it("spans the data with 8% air each side", () => {
+    expect(paddedDomain([{ v: 100 }, { v: 200 }], "v")).toEqual([92, 208]);
+  });
+  it("gives a flat line some room, and an empty range the default", () => {
+    expect(paddedDomain([{ v: 500 }, { v: 500 }], "v")).toEqual([495, 505]);
+    expect(paddedDomain([] as Array<{ v: number }>, "v")).toEqual(["auto", "auto"]);
   });
 });

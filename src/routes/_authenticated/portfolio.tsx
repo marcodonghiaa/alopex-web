@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState } from "@/components/empty-state";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useMediaQuery } from "@/lib/use-is-mobile";
 import {
   Building2,
   ChevronDown,
@@ -18,6 +19,7 @@ import { formatEur, formatMoney } from "@/lib/transactions";
 import { currentValueEur } from "@/lib/holdings";
 import { colorForHoldingType } from "@/lib/asset-colors";
 import { AddHoldingPanel } from "@/components/holdings/add-holding-panel";
+import { AddHoldingSheet } from "@/components/holdings/add-holding-sheet";
 import { SoldHoldings } from "@/components/holdings/sold-holdings";
 import { EditHolding } from "@/components/holdings/edit-holding";
 import { HeadlineFigure } from "@/components/headline-figure";
@@ -133,10 +135,12 @@ function PortfolioPage() {
     [query.data],
   );
 
-  // Groups start collapsed: the header already carries the count, total and share.
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Groups start collapsed on a phone (the header carries the count and total) and open on a wide
+  // screen, which has room for the table. A tap flips a group from that default.
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const toggleGroup = (type: string) =>
-    setExpanded((prev) => {
+    setFlipped((prev) => {
       const next = new Set(prev);
       if (!next.delete(type)) next.add(type);
       return next;
@@ -173,8 +177,9 @@ function PortfolioPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-4 pb-8 sm:px-8 md:py-12">
       <InvestingSwitch current="/portfolio" />
-      {/* Titled like Net Worth and the Breakdown card (iOS view board). */}
-      <header className="mb-3 text-lg">
+      {/* Titled like Net Worth and the Breakdown card (iOS view board). On a phone the top bar and
+          the switch above already name the page, and the range line shows a scrubbed day. */}
+      <header className="mb-3 text-lg max-md:sr-only">
         <h1 className="inline font-semibold text-foreground">Portfolio</h1>
         {scrubbed && (
           <span className="text-[0.9375rem] text-muted-foreground">
@@ -246,7 +251,7 @@ function PortfolioPage() {
             {groups.map((group) => {
               const color = colorForHoldingType(group.type);
               const TypeIcon = TYPE_ICONS[group.type] ?? Shapes;
-              const isOpen = expanded.has(group.type);
+              const isOpen = wide !== flipped.has(group.type);
               return (
                 <section key={group.type}>
                   <button
@@ -429,7 +434,14 @@ function PortfolioPage() {
         </>
       )}
 
-      {!query.isPending && <TradesImport perf={perf} />}
+      <AddHoldingSheet kind="stock" perf={perf} />
+
+      {/* On a phone, with something held, adding and importing live behind the top bar's "+". */}
+      {!query.isPending && (
+        <div className={holdings.length > 0 ? "max-md:hidden" : undefined}>
+          <TradesImport perf={perf} />
+        </div>
+      )}
 
       {/* Under the holdings and the import that fills it: the holdings are the everyday task. */}
       {!query.isPending && (
@@ -455,7 +467,7 @@ function PortfolioPage() {
       />
 
       {!query.isPending && (
-        <div className="mt-6">
+        <div className={holdings.length > 0 ? "mt-6 max-md:hidden" : "mt-6"}>
           <AddHoldingPanel kind="stock" defaultOpen={holdings.length === 0} />
         </div>
       )}

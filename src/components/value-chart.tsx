@@ -32,6 +32,21 @@ export function isVerticalSwipe(
   return dy > 6 && dy > dx;
 }
 
+/**
+ * The y-range: the data's own low and high plus a little air, so the line fills the chart.
+ * Recharts' "auto" rounds out to tidy ticks, which can leave a band of empty space above it.
+ */
+export function paddedDomain<T>(data: Array<T>, key: keyof T & string, pad = 0.08) {
+  const values = data
+    .map((d) => d[key])
+    .filter((v): v is T[typeof key] & number => typeof v === "number");
+  if (values.length === 0) return ["auto", "auto"] as const;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const air = (max - min) * pad || Math.max(Math.abs(max) * 0.01, 1);
+  return [min - air, max + air] as const;
+}
+
 /** The range's first value, for the faint baseline the line is read against. */
 export function startValue<T>(data: Array<T>, key: keyof T & string): number | undefined {
   for (const row of data) {
@@ -120,7 +135,7 @@ export function ValueChart<T extends { ts: number; snapshot_date: string }>({
             minTickGap={56}
             interval="preserveStartEnd"
           />
-          <YAxis hide domain={["auto", "auto"]} />
+          <YAxis hide domain={paddedDomain(data, dataKey) as [number, number]} />
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--color-foreground)" stopOpacity={0.14} />

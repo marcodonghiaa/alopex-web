@@ -70,3 +70,45 @@ describe("Portfolio holding rows", () => {
     expect(screen.getAllByText("12.346")).toHaveLength(2);
   });
 });
+
+// Portfolio audit P6: a wide screen has room for the holdings table, so groups start open there.
+// fails_when=desktop opens on collapsed groups again, or a phone opens on the table
+describe("Portfolio groups by screen width", () => {
+  const renderAt = (wide: boolean) => {
+    vi.stubGlobal("matchMedia", (q: string) => ({
+      matches: wide && q.includes("min-width"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+  };
+
+  it("opens groups on a wide screen; a tap still closes one", async () => {
+    renderAt(true);
+    const group = await screen.findByRole("button", { name: /ETF/, expanded: true });
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    fireEvent.click(group);
+    expect(screen.queryByRole("table")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps groups closed on a phone", async () => {
+    renderAt(false);
+    expect(await screen.findByRole("button", { name: /ETF/, expanded: false })).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  // P4: the top bar and the switch already name the page on a phone.
+  it("keeps the page title for screen readers only on a phone", async () => {
+    renderAt(false);
+    expect(
+      (await screen.findByRole("heading", { name: "Portfolio" })).closest("header"),
+    ).toHaveClass("max-md:sr-only");
+    vi.unstubAllGlobals();
+  });
+});

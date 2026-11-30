@@ -7,6 +7,7 @@ import { colorsForAssets } from "@/lib/crypto-colors";
 import { supabase } from "@/integrations/supabase/client";
 import { currentValueEur, isEditableCryptoSource, priceEur } from "@/lib/holdings";
 import { AddHoldingPanel } from "@/components/holdings/add-holding-panel";
+import { AddHoldingSheet } from "@/components/holdings/add-holding-sheet";
 import { SoldHoldings } from "@/components/holdings/sold-holdings";
 import { EditHolding } from "@/components/holdings/edit-holding";
 import { HeadlineFigure } from "@/components/headline-figure";
@@ -166,8 +167,9 @@ function CryptoPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-4 pb-8 sm:px-8 md:py-12">
       <InvestingSwitch current="/crypto" />
-      {/* Titled like Net Worth and the Breakdown card (iOS view board). */}
-      <header className="mb-3 text-lg">
+      {/* Titled like Net Worth and the Breakdown card (iOS view board). On a phone the top bar and
+          the switch above already name the page, and the range line shows a scrubbed day. */}
+      <header className="mb-3 text-lg max-md:sr-only">
         <h1 className="inline font-semibold text-foreground">Crypto</h1>
         {scrubbed && (
           <span className="text-[0.9375rem] text-muted-foreground">
@@ -403,7 +405,14 @@ function CryptoPage() {
         </>
       )}
 
-      {!query.isPending && <TradesImport perf={perf} />}
+      <AddHoldingSheet kind="crypto" perf={perf} />
+
+      {/* On a phone, with something held, adding and importing live behind the top bar's "+". */}
+      {!query.isPending && (
+        <div className={assets.length > 0 ? "max-md:hidden" : undefined}>
+          <TradesImport perf={perf} />
+        </div>
+      )}
 
       {/* Under the holdings and the import that fills it: the holdings are the everyday task. */}
       {!query.isPending && (
@@ -430,7 +439,7 @@ function CryptoPage() {
       />
 
       {!query.isPending && (
-        <div className="mt-6">
+        <div className={assets.length > 0 ? "mt-6 max-md:hidden" : "mt-6"}>
           <AddHoldingPanel kind="crypto" defaultOpen={assets.length === 0} />
         </div>
       )}

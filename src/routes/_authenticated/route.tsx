@@ -26,6 +26,7 @@ import { GroupedList } from "@/components/ui/grouped-list";
 import { BrandMark } from "@/components/brand-mark";
 import { TrustNote } from "@/components/trust-note";
 import { DemoBadge } from "@/components/demo-badge";
+import { PHONE_BAR_ACTION_ID } from "@/components/phone-bar-action";
 import { NavBadge } from "@/components/nav-badge";
 import { groupStreams, romeToday } from "@/lib/recurring";
 import { useRecurringStreams } from "@/lib/use-recurring-streams";
@@ -447,7 +448,11 @@ function AuthenticatedLayout() {
         >
           {phoneTitle(pathname)}
         </span>
-        <DemoBadge className="mr-2 justify-self-end" />
+        {/* A page's own action (PhoneBarAction) sits left of the demo badge. */}
+        <div className="flex items-center gap-1 justify-self-end">
+          <div id={PHONE_BAR_ACTION_ID} className="flex items-center" />
+          <DemoBadge className="mr-2" />
+        </div>
       </div>
 
       {/* Mobile bottom tab bar: a floating pill above the home indicator, max 5 items, icon + label. */}

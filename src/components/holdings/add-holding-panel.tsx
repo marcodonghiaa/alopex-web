@@ -44,13 +44,17 @@ const COPY: Record<
 export function AddHoldingPanel({
   kind,
   defaultOpen = false,
+  bare = false,
 }: {
   kind: HoldingKind;
   defaultOpen?: boolean;
+  /** Just the form, always open: it sits in a sheet that is already titled. */
+  bare?: boolean;
 }) {
   const copy = COPY[kind];
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(defaultOpen);
+  const [openState, setOpen] = useState(defaultOpen);
+  const open = bare || openState;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Array<Candidate> | null>(null);
   const [picked, setPicked] = useState<Candidate | null>(null);
@@ -226,24 +230,26 @@ export function AddHoldingPanel({
   }
 
   return (
-    <div className="mb-6 rounded-lg bg-card">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 p-5 text-left"
-        aria-expanded={open}
-      >
-        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Plus className="size-4 text-primary" />
-          {copy.title}
-        </h2>
-        <ChevronDown
-          className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
+    <div className={bare ? undefined : "mb-6 rounded-lg bg-card"}>
+      {!bare && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 p-5 text-left"
+          aria-expanded={open}
+        >
+          <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Plus className="size-4 text-primary" />
+            {copy.title}
+          </h2>
+          <ChevronDown
+            className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      )}
 
       {open && (
-        <div className="space-y-4 px-5 pb-5">
+        <div className={bare ? "space-y-4" : "space-y-4 px-5 pb-5"}>
           <form onSubmit={handleSearch} className="flex gap-2">
             <label className="sr-only" htmlFor={`${kind}-search`}>
               Search

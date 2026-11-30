@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DetailRow, HoldingRow } from "./holding-row";
 
@@ -23,19 +23,23 @@ describe("HoldingRow", () => {
     expect(row).toHaveTextContent("12 shares");
     expect(row).toHaveTextContent("€1,234.00");
     expect(row).toHaveTextContent("+4.00%");
-    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(row).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByTitle(/MSCI World/)).toBeInTheDocument();
     expect(screen.queryByText("Price")).not.toBeInTheDocument();
   });
 
-  it("opens and closes its details on tap", async () => {
+  // Portfolio audit P1: a holding drills into a sheet instead of unfolding inside its group.
+  // fails_when=the details open inline under the row again
+  it("opens its details in a sheet titled with the full name, and closes it", async () => {
     renderRow();
-    const row = screen.getByRole("button", { name: /World ETF/ });
-    await userEvent.click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Price")).toBeInTheDocument();
-    expect(screen.getByText("€102.83")).toBeInTheDocument();
-    await userEvent.click(row);
-    expect(screen.queryByText("Price")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /World ETF/ }));
+    const sheet = await screen.findByRole("dialog", {
+      name: "iShares Core MSCI World UCITS ETF USD (Acc)",
+    });
+    expect(within(sheet).getByText("Price")).toBeInTheDocument();
+    expect(within(sheet).getByText("€102.83")).toBeInTheDocument();
+    expect(within(sheet).getByText("€1,234.00")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -154,7 +154,16 @@ const dateFormat = new Intl.DateTimeFormat(dateLocale(), {
 const shortDate = (iso: string) => dateFormat.format(new Date(`${iso}T12:00:00`));
 
 /** Pick where the trades come from, upload the file; shows what it found and saves only on your say-so. */
-export function ImportTrades({ kind, saved }: { kind: "stock" | "crypto"; saved: Array<Trade> }) {
+export function ImportTrades({
+  kind,
+  saved,
+  asRow = false,
+}: {
+  kind: "stock" | "crypto";
+  saved: Array<Trade>;
+  /** A full-width list row (in the phone Add sheet) instead of a text link. */
+  asRow?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -619,9 +628,17 @@ export function ImportTrades({ kind, saved }: { kind: "stock" | "crypto"; saved:
         if (!next) reset();
       }}
     >
-      <DialogTrigger className="-my-2.5 inline-flex min-h-11 items-center text-xs text-primary underline-offset-2 hover:underline">
-        Import trades from CSV
-      </DialogTrigger>
+      {asRow ? (
+        <DialogTrigger className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[0.9375rem] text-foreground transition-colors hover:bg-accent">
+          <FileUp aria-hidden className="size-[1.125rem] text-muted-foreground" />
+          <span className="flex-1">Import trades from CSV</span>
+          <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+        </DialogTrigger>
+      ) : (
+        <DialogTrigger className="-my-2.5 inline-flex min-h-11 items-center text-xs text-primary underline-offset-2 hover:underline">
+          Import trades from CSV
+        </DialogTrigger>
+      )}
       <DialogContent closeDisabled={save.isPending}>
         {from !== null && (
           <button
