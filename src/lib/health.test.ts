@@ -172,6 +172,14 @@ describe("pushRow", () => {
     expect(pushRow("install", false)).toMatchObject({ state: "warn" });
     expect(pushRow("install", false)?.detail).toContain("Install the app first");
   });
+  // WEB-5: with no key a subscription was bound to the upstream author's key and never delivered.
+  // fails_when=a copy without VITE_VAPID_PUBLIC_KEY offers the toggle or says nothing
+  it("says push isn't set up, with no toggle, when the copy has no VAPID key", () => {
+    const row = pushRow("no-key", false);
+    expect(row).toMatchObject({ state: "warn" });
+    expect(row?.fix).toBeUndefined();
+    expect(row?.detail).toContain("VITE_VAPID_PUBLIC_KEY");
+  });
   it("offers the enable control until subscribed", () => {
     expect(pushRow("ok", false)).toMatchObject({ state: "warn", fix: { push: true } });
     expect(pushRow("ok", true)).toMatchObject({ state: "ok" });

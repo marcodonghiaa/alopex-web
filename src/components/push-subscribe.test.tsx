@@ -19,7 +19,11 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const demo = vi.hoisted(() => ({ on: false }));
 vi.mock("@/lib/demo/mode", () => ({ isDemoMode: () => demo.on }));
 
-import { PushSubscribeButton, forgetThisBrowserPush } from "./push-subscribe";
+import { PushSubscribeButton, forgetThisBrowserPush, pushSupport } from "./push-subscribe";
+
+// A real P-256 public key shape (65 bytes, base64url); the value itself doesn't matter here.
+const TEST_KEY =
+  "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 const unsubscribe = vi.fn(async () => true);
 let current: {
@@ -46,6 +50,7 @@ beforeEach(() => {
   unsubscribe.mockClear();
   current = null;
   demo.on = false;
+  vi.stubEnv("VITE_VAPID_PUBLIC_KEY", TEST_KEY);
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
@@ -61,7 +66,10 @@ beforeEach(() => {
     requestPermission: async () => "granted",
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("PushSubscribeButton", () => {
   it("H018 claims this browser's endpoint for the signed-in user", async () => {
@@ -76,6 +84,16 @@ describe("PushSubscribeButton", () => {
       }),
     );
     expect(await screen.findByText("Check-ins enabled")).toBeInTheDocument();
+  });
+
+  // WEB-5: an unset key fell back to the upstream author's key, so this copy's backend could
+  // never deliver. fails_when=a fallback key comes back, or the toggle shows without a key
+  it("hides the toggle when this copy has no VAPID key", async () => {
+    vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "");
+    expect(pushSupport()).toBe("no-key");
+    const { container } = render(<PushSubscribeButton />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("stays off when the claim fails", async () => {

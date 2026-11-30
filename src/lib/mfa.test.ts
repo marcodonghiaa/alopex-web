@@ -10,8 +10,11 @@ const mfa = vi.hoisted(() => ({
 }));
 const refreshSession = vi.hoisted(() => vi.fn());
 const signOut = vi.hoisted(() => vi.fn());
+const getSession = vi.hoisted(() => vi.fn());
+const checkPassword = vi.hoisted(() => vi.fn());
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { auth: { mfa, refreshSession, signOut } },
+  supabase: { auth: { mfa, refreshSession, signOut, getSession } },
+  checkPassword,
 }));
 
 import {
@@ -235,10 +238,70 @@ describe("enrollment", () => {
       error: null,
     });
     expect(await listAuthenticators()).toEqual([{ id: "a", name: "Authenticator" }]);
-    await removeAuthenticator("a");
+    mfa.challengeAndVerify.mockResolvedValue({ error: null });
+    await removeAuthenticator("a", "123 456");
     expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: "a" });
     mfa.unenroll.mockResolvedValue({ error: new Error("AAL2 required") });
-    await expect(removeAuthenticator("a")).rejects.toThrow(/AAL2/);
+    await expect(removeAuthenticator("a", "123456")).rejects.toThrow(/AAL2/);
+  });
+
+  // WEB-2: two clicks at an unlocked, signed-in browser turned two-step sign-in off.
+  // fails_when=an authenticator is removed without the password or a fresh code
+  describe("removing asks who it is first", () => {
+    beforeEach(() => {
+      mfa.listFactors.mockResolvedValue({ data: { totp: [totp("a")] }, error: null });
+      mfa.unenroll.mockResolvedValue({ error: null });
+      getSession.mockReset().mockResolvedValue({
+        data: { session: { user: { email: "me@example.com" } } },
+      });
+      checkPassword.mockReset().mockResolvedValue({ error: null });
+    });
+
+    it("accepts a fresh authenticator code", async () => {
+      mfa.challengeAndVerify.mockResolvedValue({ error: null });
+      await removeAuthenticator("a", "123456");
+      expect(mfa.challengeAndVerify).toHaveBeenCalledWith({ factorId: "a", code: "123456" });
+      expect(checkPassword).not.toHaveBeenCalled();
+      expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: "a" });
+    });
+
+    it("accepts the account's password", async () => {
+      await removeAuthenticator("a", "correct horse battery");
+      expect(checkPassword).toHaveBeenCalledWith("me@example.com", "correct horse battery");
+      expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: "a" });
+    });
+
+    it("keeps the authenticator on a wrong password", async () => {
+      checkPassword.mockResolvedValue({
+        error: Object.assign(new Error("Invalid login credentials"), {
+          code: "invalid_credentials",
+        }),
+      });
+      await expect(removeAuthenticator("a", "wrong password!")).rejects.toThrow(
+        "Your current password is wrong.",
+      );
+      expect(mfa.unenroll).not.toHaveBeenCalled();
+    });
+
+    it("keeps the authenticator on a wrong code", async () => {
+      mfa.challengeAndVerify.mockResolvedValue({ error: wrongCode });
+      await expect(removeAuthenticator("a", "000000")).rejects.toThrow(/didn't work/);
+      expect(mfa.unenroll).not.toHaveBeenCalled();
+    });
+
+    it("asks for one when nothing is typed", async () => {
+      await expect(removeAuthenticator("a", "  ")).rejects.toThrow(
+        "Enter your password or a code from your authenticator app.",
+      );
+      expect(checkPassword).not.toHaveBeenCalled();
+      expect(mfa.unenroll).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the session has no email to check the password against", async () => {
+      getSession.mockResolvedValue({ data: { session: null } });
+      await expect(removeAuthenticator("a", "correct horse battery")).rejects.toThrow(/signed out/);
+      expect(mfa.unenroll).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { PushSubscribeButton, pushSupport } from "@/components/push-subscribe";
 import { supabase } from "@/integrations/supabase/client";
+import { PUSH_NOT_SET_UP } from "@/lib/health";
 import { checklistSteps, shouldShowChecklist, type StepId } from "@/lib/import/welcome";
 
 const count = async (
@@ -64,6 +65,17 @@ function NotificationsAction() {
   const [support, setSupport] = useState<ReturnType<typeof pushSupport> | null>(null);
   useEffect(() => setSupport(pushSupport()), []);
   if (support === "ok") return <PushSubscribeButton />;
+  if (support === "no-key") {
+    // Short: the row beside it is narrow on a phone. The full fix is in PUSH_NOT_SET_UP.
+    return (
+      <p
+        title={PUSH_NOT_SET_UP}
+        className="w-36 shrink-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      >
+        Not set up: this copy has no VITE_VAPID_PUBLIC_KEY.
+      </p>
+    );
+  }
   if (support !== "install") return null;
   return (
     <p className="max-w-xs text-xs text-muted-foreground">

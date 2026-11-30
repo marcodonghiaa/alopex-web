@@ -5,6 +5,12 @@
 // is priced in dollars (src/lib/brokers/rates.ts). The same source the backend sync uses.
 export const FX_HISTORY = "https://api.frankfurter.dev";
 
+// Brand images Enable Banking lists for banks without a file in /public/banks: the only remote
+// images the app shows (WEB-6), so they come from this one origin and path, never any https host.
+export const BANK_LOGOS = "https://enablebanking.com";
+export const isBankLogoUrl = (url: string | null | undefined): url is string =>
+  typeof url === "string" && url.startsWith(`${BANK_LOGOS}/brands/`);
+
 export function connectSrc(supabaseUrl: string | undefined): string {
   let url: URL;
   try {
@@ -17,16 +23,17 @@ export function connectSrc(supabaseUrl: string | undefined): string {
   return `'self' ${url.origin} ${ws}//${url.host} ${FX_HISTORY}`;
 }
 
-// script-src allows 'unsafe-inline' because TanStack Start SSR injects a per-request inline
-// hydration script whose content (and therefore hash) varies every render -- a nonce would need
-// framework-level SSR changes. Still blocks remote script inclusion, framing, and MIME-sniffing.
-// form-action 'self': every form is handled in script; none posts to another site.
-export function contentSecurityPolicy(supabaseUrl: string | undefined): string {
+// script-src: the app's own files, plus the inline scripts TanStack Start writes into each page
+// (hydration data, the entry import), which carry this response's nonce (server.ts -> router.tsx).
+// An injected <script> has no nonce, so it doesn't run. style-src keeps 'unsafe-inline' for
+// React's style attributes. Fonts are bundled (@fontsource; Vite inlines the smallest as data:
+// URIs). The only remote images are bank logos (BANK_LOGOS). form-action 'self': every form is
+// handled in script; none posts elsewhere.
+export function contentSecurityPolicy(supabaseUrl: string | undefined, nonce: string): string {
   return (
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "font-src 'self' https://fonts.gstatic.com; " +
-    `img-src 'self' data: https:; connect-src ${connectSrc(supabaseUrl)}; ` +
+    `default-src 'self'; script-src 'self' 'nonce-${nonce}'; ` +
+    "style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
+    `img-src 'self' data: ${BANK_LOGOS}; connect-src ${connectSrc(supabaseUrl)}; ` +
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
   );
 }

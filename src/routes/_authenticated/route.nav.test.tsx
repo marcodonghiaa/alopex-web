@@ -244,7 +244,35 @@ describe("sign out", () => {
     await waitFor(() => expect(auth.args).toEqual([{ scope: "local" }]));
   });
 
+  // WEB-8: on a shared browser the next person could read the last user's page and search,
+  // import batch ids and hidden pages. fails_when=a per-user key survives sign-out, the language
+  // is lost, or a failed sign-out clears them anyway
+  const PER_USER: Array<[Storage, string]> = [
+    [sessionStorage, "alopex.lastAppPage"],
+    [sessionStorage, "alopex.next-hash"],
+    [localStorage, "alopex.hiddenPages"],
+    [localStorage, "alopex.budgets.spreadIncome"],
+    [localStorage, "import:last:u1:transactions"],
+    [localStorage, "mf.subscriptionsReveal.seen"],
+  ];
+  it("forgets this user's browser data on sign-out, keeping the language", async () => {
+    for (const [store, key] of PER_USER) store.setItem(key, '["/crypto"]');
+    localStorage.setItem("alopex.locale", "de-DE");
+    rows.current = [];
+    renderLayout();
+    fireEvent.click(
+      within(document.querySelector("aside")!).getByRole("button", { name: /Sign out/ }),
+    );
+    await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith({ to: "/auth", replace: true }));
+    await waitFor(() =>
+      expect(PER_USER.filter(([store, key]) => store.getItem(key) !== null)).toEqual([]),
+    );
+    expect(localStorage.getItem("alopex.locale")).toBe("de-DE");
+    localStorage.clear();
+  });
+
   it("says so and lets the user try again when the session could not be removed", async () => {
+    localStorage.setItem("import:last:u1:transactions", "{}");
     auth.error = { message: "Network down" };
     auth.sessionLeft = true;
     try {
@@ -258,9 +286,12 @@ describe("sign out", () => {
       expect(toast.error).toHaveBeenCalledWith("Couldn't sign out", {
         description: "Network down",
       });
+      // Still signed in: the user's data stays theirs.
+      expect(localStorage.getItem("import:last:u1:transactions")).toBe("{}");
     } finally {
       auth.error = null;
       auth.sessionLeft = false;
+      localStorage.clear();
     }
   });
 });

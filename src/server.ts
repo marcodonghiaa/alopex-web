@@ -5,7 +5,7 @@ import { contentSecurityPolicy } from "./lib/csp";
 import { errorResponse } from "./lib/error-page";
 
 type ServerEntry = {
-  fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
+  fetch: (request: Request, opts: { context: { nonce: string } }) => Promise<Response> | Response;
 };
 
 let serverEntryPromise: Promise<ServerEntry> | undefined;
@@ -44,11 +44,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 // Self-hosted deployments commonly run this behind no reverse proxy at all,
 // so these can't be left to an Nginx/Caddy layer that may not exist.
-function withSecurityHeaders(response: Response): Response {
+function withSecurityHeaders(response: Response, nonce: string): Response {
   const headers = new Headers(response.headers);
   headers.set(
     "Content-Security-Policy",
-    contentSecurityPolicy(import.meta.env["VITE_SUPABASE_URL"]),
+    contentSecurityPolicy(import.meta.env["VITE_SUPABASE_URL"], nonce),
   );
   headers.set("X-Frame-Options", "DENY");
   headers.set("X-Content-Type-Options", "nosniff");
@@ -56,6 +56,9 @@ function withSecurityHeaders(response: Response): Response {
   // This host only: includeSubDomains would pin every subdomain of a self-hoster's domain (a NAS
   // or router page on plain http) to HTTPS for a year. Browsers ignore it over plain http.
   headers.set("Strict-Transport-Security", "max-age=31536000");
+  // No device API is used, and nothing the app opens needs a handle back to it.
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  headers.set("Cross-Origin-Opener-Policy", "same-origin");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -64,14 +67,16 @@ function withSecurityHeaders(response: Response): Response {
 }
 
 export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
+  async fetch(request: Request) {
+    // 128 random bits per response; TanStack Start reads it back in router.tsx for its scripts.
+    const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     try {
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return withSecurityHeaders(await normalizeCatastrophicSsrResponse(response));
+      const response = await handler.fetch(request, { context: { nonce } });
+      return withSecurityHeaders(await normalizeCatastrophicSsrResponse(response), nonce);
     } catch (error) {
       console.error(error);
-      return withSecurityHeaders(errorResponse());
+      return withSecurityHeaders(errorResponse(), nonce);
     }
   },
 };

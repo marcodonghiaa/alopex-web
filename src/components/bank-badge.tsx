@@ -3,6 +3,7 @@
 // are dark on transparent, so every logo sits on a white tile to stay visible in dark mode;
 // Fineco's and Splitwise's logos are filled squares and cover their tile.
 import { useState } from "react";
+import { isBankLogoUrl } from "@/lib/csp";
 
 const BANK_LOGO: Record<string, { src: string; fill?: boolean }> = {
   revolut: { src: "/banks/revolut.png" },
@@ -36,7 +37,8 @@ export function accountName(a: {
   return `${bankOf(a)} ${a.currency}`;
 }
 
-// `logo` is the URL Enable Banking lists for the bank, used only when we have no local file.
+// `logo` is the URL Enable Banking lists for the bank, used only when we have no local file, and
+// only from Enable Banking's own brand images: any other host would learn who you bank with.
 export function AccountBadge({
   label,
   bank,
@@ -49,7 +51,7 @@ export function AccountBadge({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const bankName = bank ?? bankNameFromLabel(label);
   const local = BANK_LOGO[bankName.toLowerCase()];
-  const src = local?.src ?? (logo?.startsWith("https://") ? logo : null);
+  const src = local?.src ?? (isBankLogoUrl(logo) ? logo : null);
   if (src && src !== failedSrc) {
     return (
       <span

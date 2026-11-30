@@ -9,6 +9,15 @@ vi.mock("@/integrations/supabase/client", async (importOriginal) => {
   return { ...real, supabase: { ...real.supabase, auth: { ...real.supabase.auth, ...auth } } };
 });
 
+const startContext = vi.hoisted(() => ({ current: undefined as undefined | { nonce?: string } }));
+vi.mock("@tanstack/react-start", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-start")>()),
+  getGlobalStartContext: () => {
+    if (!startContext.current) throw new Error("Global context not set yet");
+    return startContext.current;
+  },
+}));
+
 import type { QueryClient } from "@tanstack/react-query";
 import { retryUnlessRefused } from "@/lib/mfa";
 import { getRouter } from "./router";
@@ -68,5 +77,18 @@ describe("getRouter", () => {
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(auth.refreshSession).not.toHaveBeenCalled();
+  });
+});
+
+// WEB-3: TanStack Start puts router.options.ssr.nonce on its inline hydration scripts and in the
+// csp-nonce meta tag. fails_when=the render doesn't get the nonce server.ts put in the CSP header
+describe("getRouter's CSP nonce", () => {
+  it("takes the nonce server.ts passed for this request", () => {
+    startContext.current = { nonce: "abc123==" };
+    expect(getRouter().options.ssr?.nonce).toBe("abc123==");
+  });
+  it("has none outside a request", () => {
+    startContext.current = undefined;
+    expect(getRouter().options.ssr?.nonce).toBeUndefined();
   });
 });

@@ -5,13 +5,10 @@ import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
-// Self-hosters get their own VAPID keypair from npx create-alopex; falls back to the
-// reference deployment's key (same fallback pattern as client.ts) so a
-// self-hoster who hasn't set VITE_VAPID_PUBLIC_KEY yet doesn't hit a hard
-// crash -- push just won't work until their own key is wired up backend-side.
-const VAPID_PUBLIC_KEY =
-  import.meta.env["VITE_VAPID_PUBLIC_KEY"] ||
-  "BIthbr3RMWAWQn-NihzYuqyX5KV15WTTTleWj2fW_q4AgiC294nCkioyipSDk5fc7ZStbNjmVoGsSJEpkaMkVd8";
+// Each copy's own VAPID public key, made by npx create-alopex. No fallback: a subscription made
+// with another deployment's key can only be pushed to by that deployment, never by this backend.
+const vapidPublicKey = (): string | undefined =>
+  import.meta.env["VITE_VAPID_PUBLIC_KEY"] || undefined;
 
 function isStandalone() {
   return (
@@ -23,11 +20,13 @@ function isStandalone() {
 
 /**
  * Whether push can work here: "ok", "install" (regular browser tab: needs the home-screen app),
- * or "unsupported" (demo, or installed without serviceWorker/PushManager). Client-only.
+ * "no-key" (this copy was built without VITE_VAPID_PUBLIC_KEY), or "unsupported" (demo, or
+ * installed without serviceWorker/PushManager). Client-only.
  */
-export function pushSupport(): "ok" | "install" | "unsupported" {
+export function pushSupport(): "ok" | "install" | "no-key" | "unsupported" {
   // No push registration in the demo: it would talk to the browser vendor's push service.
   if (typeof window === "undefined" || isDemoMode()) return "unsupported";
+  if (!vapidPublicKey()) return "no-key";
   if (!isStandalone()) return "install";
   return "serviceWorker" in navigator && "PushManager" in window ? "ok" : "unsupported";
 }
@@ -114,7 +113,7 @@ export function PushSubscribeButton({ onSubscribed }: { onSubscribed?: () => voi
       // register() can resolve before the worker is actually active -- pushManager.subscribe
       // needs an active worker, so wait for the ready promise rather than the raw registration.
       const registration = await navigator.serviceWorker.ready;
-      const key = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+      const key = urlBase64ToUint8Array(vapidPublicKey() ?? "");
       // A subscription made with an older VAPID key makes subscribe() throw, so drop it.
       // Some browsers don't expose the key (null): leave those alone.
       const old = await registration.pushManager.getSubscription();

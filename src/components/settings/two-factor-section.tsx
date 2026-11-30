@@ -45,6 +45,7 @@ export function TwoFactorSection() {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [code, setCode] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [proof, setProof] = useState("");
   const [copied, setCopied] = useState(false);
   const reload = () => queryClient.invalidateQueries({ queryKey: AUTHENTICATORS_KEY });
   // After a step's buttons disappear, keyboard and screen-reader users land back on the section.
@@ -102,7 +103,7 @@ export function TwoFactorSection() {
 
   const remove = (id: string) =>
     run(async () => {
-      await removeAuthenticator(id);
+      await removeAuthenticator(id, proof);
       setConfirmRemove(null);
       await reload();
       backToSection();
@@ -158,17 +159,42 @@ export function TwoFactorSection() {
                     size="icon"
                     aria-label={`Remove ${a.name}`}
                     disabled={pending}
-                    onClick={() => setConfirmRemove(a.id)}
+                    onClick={() => {
+                      setProof("");
+                      setConfirmRemove(a.id);
+                    }}
                   >
                     <Trash2 />
                   </Button>
                 </div>
                 {confirmRemove === a.id && (
-                  <div className="space-y-2 rounded-lg bg-negative/10 p-3">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!pending) void remove(a.id);
+                    }}
+                    className="space-y-2 rounded-lg bg-negative/10 p-3"
+                  >
                     <p className="text-xs text-foreground">
                       Remove {a.name}?
                       {list!.length === 1 && " Sign-in won't ask for a code any more."}
                     </p>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`remove-proof-${a.id}`}
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        Your password or a code from your authenticator app
+                      </label>
+                      <Input
+                        id={`remove-proof-${a.id}`}
+                        type="password"
+                        autoComplete="current-password"
+                        autoFocus
+                        value={proof}
+                        onChange={(e) => setProof(e.target.value)}
+                      />
+                    </div>
                     <div className="flex gap-2">
                       <Button
                         variant="secondary"
@@ -179,16 +205,16 @@ export function TwoFactorSection() {
                         Cancel
                       </Button>
                       <Button
+                        type="submit"
                         // aria-disabled, not disabled: the clicked button keeps keyboard focus.
                         aria-disabled={pending || undefined}
-                        onClick={() => !pending && void remove(a.id)}
                         className="flex-1 bg-negative text-white aria-disabled:pointer-events-none aria-disabled:opacity-50"
                       >
                         {pending && <Loader2 className="animate-spin" />}
                         Confirm remove
                       </Button>
                     </div>
-                  </div>
+                  </form>
                 )}
               </li>
             ))}
