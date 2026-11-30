@@ -782,3 +782,82 @@ describe("Pending rows", () => {
     expect(screen.queryByRole("button", { name: /Rename|Edit|category/i })).toBeNull();
   });
 });
+
+// protects=a charge of a stream the detector isn't sure about asks "Is this a subscription?" in
+// its sheet (one card at a time, before worth-it), and the row hints it; fails_when=the card is
+// missing, Yes/No don't answer, No can't be undone, or worth-it and the subscription card stack
+describe("Is this a subscription?", () => {
+  const ask = () => ({ onAnswer: vi.fn(), onUndo: vi.fn(), saving: false });
+  const bank = (over: Partial<TransactionViewProps> = {}): TransactionViewProps => {
+    const base = props();
+    return {
+      ...base,
+      tx: {
+        ...base.tx,
+        entry_reference: "bank-3",
+        account_uid: "acc-1",
+        creditor_name: "Yoga Studio",
+        // Shopping: worth-it would be asked too, so the tests show which one leads.
+        category: "Shopping",
+        amount: 39,
+        signed_amount_eur: -39,
+        credit_debit_indicator: "DBIT",
+        created_at: "2020-01-01T00:00:00Z",
+      },
+      accountLabel: "Revolut EUR",
+      ...over,
+    };
+  };
+  const open = async () => {
+    await userEvent.click(screen.getByRole("button", { name: /Yoga Studio/ }));
+    return screen.findByRole("group", { name: "Is this a subscription?" });
+  };
+
+  it("hints the question on the row instead of worth-it", () => {
+    render(<TransactionCardView {...bank({ askSubscription: ask() })} />);
+    expect(screen.getByText("Subscription?")).toBeInTheDocument();
+    expect(screen.queryByText("Worth it?")).toBeNull();
+  });
+
+  it("leads the sheet and keeps worth-it out until answered", async () => {
+    render(<TransactionCardView {...bank({ askSubscription: ask() })} />);
+    await open();
+    expect(screen.queryByRole("group", { name: "Worth it?" })).toBeNull();
+  });
+
+  it("Yes answers yes and says it was added", async () => {
+    const a = ask();
+    render(<TransactionCardView {...bank({ askSubscription: a })} />);
+    const card = await open();
+    await userEvent.click(within(card).getByRole("button", { name: "Yes" }));
+    expect(a.onAnswer).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("status")).toHaveTextContent("Added to Subscriptions");
+    expect(screen.queryByRole("group", { name: "Is this a subscription?" })).toBeNull();
+  });
+
+  it("No answers no and can be undone in the sheet", async () => {
+    const a = ask();
+    render(<TransactionCardView {...bank({ askSubscription: a })} />);
+    const card = await open();
+    await userEvent.click(within(card).getByRole("button", { name: "No" }));
+    expect(a.onAnswer).toHaveBeenCalledWith(false);
+    expect(screen.getByRole("status")).toHaveTextContent("Marked as not a subscription");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(a.onUndo).toHaveBeenCalledOnce();
+    expect(screen.getByRole("group", { name: "Is this a subscription?" })).toBeInTheDocument();
+  });
+
+  it("disables the answers while saving", async () => {
+    render(<TransactionCardView {...bank({ askSubscription: { ...ask(), saving: true } })} />);
+    const card = await open();
+    expect(within(card).getByRole("button", { name: "Yes" })).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "No" })).toBeDisabled();
+  });
+
+  it("asks nothing without an unsure stream, so worth-it leads", async () => {
+    render(<TransactionCardView {...bank()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Yoga Studio/ }));
+    expect(await screen.findByRole("group", { name: "Worth it?" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Is this a subscription?" })).toBeNull();
+  });
+});

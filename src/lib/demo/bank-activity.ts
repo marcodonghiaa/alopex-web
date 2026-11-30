@@ -68,7 +68,7 @@ const SUBSCRIPTIONS: ReadonlyArray<Recurring> = [
 
 // ---------- transactions ----------
 
-function tx(
+export function tx(
   p: Partial<Tx> & Pick<Tx, "entry_reference" | "amount"> & { booking_date: string },
 ): Tx {
   return {

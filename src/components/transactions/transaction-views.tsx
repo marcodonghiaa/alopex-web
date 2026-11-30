@@ -39,6 +39,7 @@ import { AmountEditor } from "./amount-editor";
 import { NoteEditor, TagEditor } from "./note-tags-editor";
 import { RowMenu, type RowMenuItem } from "./row-menu";
 import { useRowGestures } from "@/components/ui/row-gestures";
+import { SubscriptionAnswered, SubscriptionQuestion } from "./subscription-question";
 
 export interface TransactionViewProps {
   tx: TransactionRow;
@@ -75,13 +76,22 @@ export interface TransactionViewProps {
   tagSuggestions?: Array<string>;
   /** The row's sheet opened or closed. */
   onOpenChange?: (open: boolean) => void;
+  /** Set while the detector isn't sure this charge's merchant is a subscription and you haven't said. */
+  askSubscription?:
+    { onAnswer: (yes: boolean) => void; onUndo: () => void; saving: boolean } | undefined;
 }
 
 /** "#trip #work", or "" without tags. */
 const tagLine = (tx: TransactionRow): string => (tx.tags ?? []).map((t) => `#${t}`).join(" ");
 
-/** An open "worth it?" question: a hint on the row, answered in the row's sheet. */
-function WorthItHint({ tx }: { tx: TransactionRow }) {
+/** An open question, hinted on the row and answered in the row's sheet. One at a time: the
+ *  subscription question goes first, as in the sheet. */
+function WorthItHint({
+  tx,
+  askSubscription,
+}: Pick<TransactionViewProps, "tx" | "askSubscription">) {
+  if (askSubscription)
+    return <span className="shrink-0 font-medium text-primary">Subscription?</span>;
   if (isSplitwiseShare(tx) || !isWorthItEligible(tx)) return null;
   return <span className="shrink-0 font-medium text-primary">Worth it?</span>;
 }
@@ -164,8 +174,14 @@ function TransactionEditSheet({
   const name = cleanMerchantName(tx.creditor_name) ?? "—";
   const share = isSplitwiseShare(tx);
   const fieldId = useId();
-  // An open worth-it question leads the sheet (iOS view board); answered, it sits further down.
-  const askWorthIt = !share && isWorthItEligible(tx);
+  // The subscription question, then worth-it, leads the sheet (one card at a time); answered, a
+  // line says what happened (the sheet covers toasts) until the sheet closes.
+  const [subAnswer, setSubAnswer] = useState<{ yes: boolean; undo: () => void } | null>(null);
+  useEffect(() => {
+    if (!open) setSubAnswer(null);
+  }, [open]);
+  const ask = p.askSubscription;
+  const askWorthIt = !share && isWorthItEligible(tx) && !ask && !subAnswer;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -210,6 +226,25 @@ function TransactionEditSheet({
           </p>
         ) : (
           <div ref={fields} className="space-y-4 px-4 pb-4">
+            {subAnswer ? (
+              <SubscriptionAnswered
+                yes={subAnswer.yes}
+                onUndo={() => {
+                  subAnswer.undo();
+                  setSubAnswer(null);
+                }}
+              />
+            ) : (
+              ask && (
+                <SubscriptionQuestion
+                  saving={ask.saving}
+                  onAnswer={(yes) => {
+                    ask.onAnswer(yes);
+                    setSubAnswer({ yes, undo: ask.onUndo });
+                  }}
+                />
+              )
+            )}
             {askWorthIt && (
               <div
                 role="group"
@@ -452,7 +487,7 @@ export function TransactionRowView(props: TransactionViewProps) {
             </div>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="truncate">{(share ? notes.slice(0, 1) : notes).join(" · ")}</span>
-              <WorthItHint tx={tx} />
+              <WorthItHint tx={tx} askSubscription={props.askSubscription} />
             </div>
             {tx.note && (
               <div className="truncate text-xs text-muted-foreground italic" title={tx.note}>
@@ -588,7 +623,7 @@ function BookedCardView(props: TransactionViewProps) {
               .filter(Boolean)
               .join(" · ")}
           </span>
-          <WorthItHint tx={tx} />
+          <WorthItHint tx={tx} askSubscription={props.askSubscription} />
         </p>
         {tx.note && (
           <p className="mt-0.5 truncate text-xs text-muted-foreground italic" title={tx.note}>
