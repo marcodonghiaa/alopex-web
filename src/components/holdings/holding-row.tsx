@@ -1,9 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 /**
  * A holding on a phone: name and amount left, value and return right. Tapping the row opens its
- * details (price, return's trades, edit) under it. One row instead of a labelled five-field card.
+ * details (price, return's trades, edit) in a sheet, as an iOS list drills in, instead of
+ * unfolding under the row inside a group that already unfolded.
  */
 export function HoldingRow({
   avatar,
@@ -25,14 +27,12 @@ export function HoldingRow({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const id = useId();
   return (
-    <div>
+    <>
       <button
         type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
         className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent"
       >
         {avatar}
@@ -49,17 +49,32 @@ export function HoldingRow({
           <span className="block font-figure text-[0.9375rem] text-foreground">{value}</span>
           <span className="block text-sm">{returnText}</span>
         </span>
-        <ChevronDown
-          aria-hidden
-          className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-        />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
-      {open && (
-        <dl id={id} className="mx-4 mb-2 divide-y divide-hairline border-t border-hairline text-sm">
-          {children}
-        </dl>
-      )}
-    </div>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-xl border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11"
+        >
+          <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
+          <SheetHeader className="mb-4 flex-row items-center gap-3 space-y-0 pr-10 text-left">
+            {avatar}
+            <div className="min-w-0">
+              <SheetTitle className="text-lg leading-snug break-words">{title ?? name}</SheetTitle>
+              <p className="truncate text-sm text-muted-foreground">{amount}</p>
+            </div>
+          </SheetHeader>
+          <p className="mb-4">
+            <span className="block font-figure text-3xl font-semibold text-foreground">
+              {value}
+            </span>
+            <span className="block text-[0.9375rem]">{returnText}</span>
+          </p>
+          <dl className="divide-y divide-hairline rounded-lg bg-card px-4 text-sm">{children}</dl>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 

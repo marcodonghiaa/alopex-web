@@ -168,7 +168,8 @@ export function ValueHistoryChart({
           </div>
         )}
       </div>
-      <div className="mt-4 flex">
+      {/* Full width on a phone, like the Portfolio | Crypto switch above it. */}
+      <div className="mt-4 md:flex">
         <SegmentedControl
           label="Chart range"
           options={CHART_RANGES.map((r) => ({ value: r, label: r }))}
