@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -81,6 +81,15 @@ vi.mock("@/components/import/welcome-card", () => ({
 }));
 
 import { Route } from "./index";
+
+// A failed assertion must not leak one test's rows or flags into the next.
+afterEach(() => {
+  rowsFor = {};
+  failTable = null;
+  hangTable = null;
+  historyOnly = false;
+  checklistShown = false;
+});
 import { PHONE_BAR_ACTION_ID } from "@/components/phone-bar-action";
 
 const Page = Route.options.component as () => React.JSX.Element;
@@ -190,10 +199,15 @@ describe("Net worth page: import", () => {
         <Page />
       </QueryClientProvider>,
     );
-    expect(screen.queryByRole("link", { name: /Import past months/ })).toBeNull();
     await userEvent.click(
       await within(screen.getByTestId("bar")).findByRole("button", { name: "Add to net worth" }),
     );
+    // Checked once the page has loaded (polish P2-6): no bare import line on the page itself.
+    expect(
+      screen
+        .getAllByRole("link", { name: /Import past months/ })
+        .every((l) => l.closest('[role="dialog"]')),
+    ).toBe(true);
     const sheet = await screen.findByRole("dialog", { name: "Add" });
     expect(
       within(sheet)

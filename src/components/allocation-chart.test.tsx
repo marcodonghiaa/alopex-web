@@ -154,6 +154,30 @@ describe("AllocationChart", () => {
     expect(within(sheet).getByText("+€200.00")).toBeInTheDocument();
   });
 
+  // polish P2-6: the desktop branch (side sheet) never ran under jsdom's no-match matchMedia.
+  // fails_when=a wide screen gets the phone's bottom sheet, or the other way round
+  it.each([
+    [true, "right-0", "bottom-0"],
+    [false, "bottom-0", "right-0"],
+  ])("wide=%s opens the row sheet at the matching side", async (wide, has, hasNot) => {
+    const saved = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: wide && query.includes("min-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      render(<AllocationChart history={[]} snapshots={[live()]} />);
+      await userEvent.click(screen.getByRole("button", { name: /^Stocks/ }));
+      const sheet = await screen.findByRole("dialog", { name: "Stocks" });
+      expect(sheet.className).toContain(has);
+      expect(sheet.className).not.toContain(hasNot);
+    } finally {
+      window.matchMedia = saved;
+    }
+  });
+
   it("leaves the change out when the range starts before any breakdown", async () => {
     render(
       <AllocationChart

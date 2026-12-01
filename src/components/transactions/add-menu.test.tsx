@@ -97,4 +97,29 @@ describe("ActionMenu", () => {
     await userEvent.click(row);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add" })).toBeNull());
   });
+
+  // polish P2-6: the desktop menu slides in from the side. fails_when=wide screens get the phone sheet
+  it("opens as a side sheet on a wide screen", async () => {
+    const saved = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("min-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      render(
+        <ActionMenu
+          label="Add to net worth"
+          title="Add"
+          desktop="Add"
+          rows={[{ label: "Import", hint: "h", icon: Plus, to: "/settings/import" }]}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect((await screen.findByRole("dialog", { name: "Add" })).className).toContain("right-0");
+    } finally {
+      window.matchMedia = saved;
+    }
+  });
 });
