@@ -875,6 +875,29 @@ describe("desktop sidebar toggle", () => {
     }
   });
 
+  // polish-1 #8: fails_when=the shortcut pulls focus out of the page you're reading
+  it("leaves focus where it was when toggled from the page, and moves it off a hiding sidebar", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      const inPage = document.createElement("button");
+      main().append(inPage);
+      inPage.focus();
+      fireEvent.keyDown(inPage, { key: "b", metaKey: true });
+      expect(aside()).toHaveAttribute("inert");
+      expect(document.activeElement).toBe(inPage);
+      fireEvent.keyDown(inPage, { key: "b", metaKey: true });
+      expect(document.activeElement).toBe(inPage);
+      // From a sidebar link, hiding would strand focus in the inert sidebar: it goes to Show.
+      within(aside()).getAllByRole("link")[0]!.focus();
+      fireEvent.keyDown(document.activeElement!, { key: "b", ctrlKey: true });
+      expect(document.activeElement).toBe(showBtn());
+      inPage.remove();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it("names the shortcut on the buttons", () => {
     rows.current = [];
     renderLayout();
