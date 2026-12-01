@@ -18,6 +18,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       for (const m of ["select", "order"]) q[m] = () => q;
       for (const m of ["eq", "is", "gte", "lt", "in"])
         q[m] = (c: string, v: unknown) => (call.filters.push(`${m}:${c}:${String(v)}`), q);
+      q["or"] = (v: string) => (call.filters.push(`or:${v}`), q);
       q["range"] = (from: number) => ((paged = from > 0), q);
       q["then"] = (resolve: (v: unknown) => void) =>
         resolve(
@@ -187,9 +188,12 @@ describe("CategoryRow on a phone", () => {
     await userEvent.click(screen.getByRole("button", { name: /Uncategorized/ }));
     await screen.findByRole("dialog", { name: "Uncategorized" });
     await screen.findByText(/imported/);
+    // The view files rows without a category and rows filed under a category named
+    // "Uncategorized" in one bucket (coalesce), so the list reads both.
+    expect(calls.length).toBe(2);
     for (const c of calls) {
-      expect(c.filters).toContain("is:category:null");
-      expect(c.filters.some((f) => f.startsWith("eq:category"))).toBe(false);
+      expect(c.filters).toContain("or:category.is.null,category.eq.Uncategorized");
+      expect(c.filters.some((f) => f.includes(":category:"))).toBe(false);
     }
   });
 

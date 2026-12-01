@@ -39,7 +39,14 @@ export async function fetchCategoryPurchases(
   category: string,
 ): Promise<Array<Purchase>> {
   const { start, end } = monthBounds(month);
-  const none = category === UNCATEGORIZED_LABEL;
+  // The view buckets coalesce(category, 'Uncategorized'): rows without one and rows filed under
+  // a category of that name.
+  const byCategory = <Q extends { eq: (c: "category", v: string) => Q; or: (f: string) => Q }>(
+    q: Q,
+  ): Q =>
+    category === UNCATEGORIZED_LABEL
+      ? q.or(`category.is.null,category.eq.${UNCATEGORIZED_LABEL}`)
+      : q.eq("category", category);
   const bank = readPages<BankRow>((from, to) => {
     const q = supabase
       .from("v_transactions_eur")
@@ -48,7 +55,7 @@ export async function fetchCategoryPurchases(
       )
       .eq("flow_type", "spend")
       .lt("personal_signed_amount_eur", 0);
-    return (none ? q.is("category", null) : q.eq("category", category))
+    return byCategory(q)
       .gte("booking_date", start)
       .lt("booking_date", end)
       .order("booking_date", { ascending: false })
@@ -59,7 +66,7 @@ export async function fetchCategoryPurchases(
   const sharesQuery = supabase
     .from("v_splitwise_eur")
     .select("id,description,booking_date,amount_eur");
-  const shares = (none ? sharesQuery.is("category", null) : sharesQuery.eq("category", category))
+  const shares = byCategory(sharesQuery)
     .gte("booking_date", start)
     .lt("booking_date", end)
     .order("booking_date", { ascending: false });
