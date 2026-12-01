@@ -4,12 +4,14 @@ import { MOBILE_QUERY } from "@/lib/use-is-mobile";
 /** This browser's choice to hide the desktop sidebar. A device layout, so sign-out keeps it. */
 export const SIDEBAR_HIDDEN_KEY = "alopex.sidebarHidden";
 
-// Used only while the browser blocks storage (private mode): the choice lasts until reload.
+// Used while the browser can't save it (private mode, full storage): the choice lasts until reload.
 let unsaved = false;
+let unsavable = false;
 const listeners = new Set<() => void>();
 
 /** Whether the desktop sidebar is hidden in this browser. */
 export function isSidebarHidden(): boolean {
+  if (unsavable) return unsaved;
   try {
     return localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1";
   } catch {
@@ -23,8 +25,10 @@ export function setSidebarHidden(hidden: boolean): void {
   try {
     if (hidden) localStorage.setItem(SIDEBAR_HIDDEN_KEY, "1");
     else localStorage.removeItem(SIDEBAR_HIDDEN_KEY);
+    unsavable = false;
   } catch {
-    // Storage blocked: `unsaved` holds it.
+    // Storage blocked or full (reads may still work): `unsaved` holds it.
+    unsavable = true;
   }
   listeners.forEach((l) => l());
 }

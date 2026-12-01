@@ -58,6 +58,20 @@ describe("sidebar hidden store", () => {
     expect(result.current).toBe(false);
   });
 
+  // polish-3 #1: fails_when=a full storage quota (reads work, writes throw) makes Hide do nothing
+  it("still toggles when storage is full", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      const { result } = renderHook(() => useSidebarHidden());
+      act(() => setSidebarHidden(true));
+      expect(result.current).toBe(true);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
   // fails_when=blocked storage (private mode) breaks the toggle
   it("still toggles when the browser blocks storage", () => {
     vi.stubGlobal("localStorage", undefined);
