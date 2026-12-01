@@ -240,6 +240,8 @@ describe("Net worth page: empty", () => {
       "/portfolio",
     );
     expect(screen.queryByText("No data to chart yet.")).toBeNull();
+    // polish (UX P2-5): nothing to convert, so no currency choice.
+    expect(screen.queryByRole("radiogroup", { name: "Display currency" })).toBeNull();
     rowsFor = {};
   });
 

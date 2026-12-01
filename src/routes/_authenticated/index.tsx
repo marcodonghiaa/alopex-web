@@ -236,12 +236,15 @@ function NetWorthPage() {
         <div className="flex shrink-0 items-center gap-3 max-md:hidden">
           {/* Phone: "+" in the top bar. Desktop: an Add button here, the same menu. */}
           <ActionMenu label="Add to net worth" title="Add" rows={ADD_ROWS} desktop="Add" />
-          <SegmentedControl
-            label="Display currency"
-            options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-            value={currency}
-            onChange={setCurrency}
-          />
+          {/* Nothing to convert on an empty page. */}
+          {!empty && (
+            <SegmentedControl
+              label="Display currency"
+              options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+              value={currency}
+              onChange={setCurrency}
+            />
+          )}
         </div>
       </header>
 
