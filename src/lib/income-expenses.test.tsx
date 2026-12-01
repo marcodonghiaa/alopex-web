@@ -55,7 +55,7 @@ describe("useMonthNet", () => {
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
     });
-    expect(hook.current.isPending).toBe(true);
+    expect(hook.current).toMatchObject({ isPending: true, net: null });
     await waitFor(() => expect(hook.current.isPending).toBe(false));
     expect(hook.current).toMatchObject({ net: 60, importedOnly: false });
   });

@@ -51,7 +51,8 @@ export function useMonthNet(monthISO: string) {
       imported.data.bankSpend,
     ).has(monthISO);
   return {
-    net: importedOnly ? null : netAfterSpending(row),
+    // Held back until the imported months are known, so such a month never flashes as a loss.
+    net: importedOnly || imported.isPending ? null : netAfterSpending(row),
     importedOnly,
     isPending: flow.isPending || imported.isPending,
     /** The month's income and spending read, for a page's "couldn't load" alert. */
