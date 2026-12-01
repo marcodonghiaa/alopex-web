@@ -212,7 +212,13 @@ function NetWorthPage() {
       : null;
 
   // Nothing at all yet: one way in, not an empty figure, chart and breakdown.
-  const empty = settled && latest == null && chartData.length === 0;
+  // A failed load is not an empty account: then the error says so instead.
+  const empty =
+    netWorthQuery.isSuccess &&
+    historyQuery.isSuccess &&
+    reconstructedQuery.isSuccess &&
+    latest == null &&
+    chartData.length === 0;
   const rangeText =
     scrubbed && chartFirst
       ? `${formatDay(chartFirst.snapshot_date)} – ${formatDay(scrubbed.snapshot_date)}`

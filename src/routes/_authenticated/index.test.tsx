@@ -197,6 +197,16 @@ describe("Net worth page: import", () => {
 // N9: an empty page said one muted sentence and offered nothing. fails_when=a new user with no
 // balances and no history gets no way to start
 describe("Net worth page: empty", () => {
+  // polish P1-1: a failed load is not an empty account. fails_when=a load error also tells the
+  // user to connect a bank
+  it("does not show the empty state when the net worth load fails", async () => {
+    failTable = "v_net_worth_daily";
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toContain("boom");
+    expect(screen.queryByText("No balances yet")).toBeNull();
+    failTable = null;
+  });
+
   it("offers connecting a bank or adding investments when there is nothing yet", async () => {
     rowsFor = { v_net_worth_daily: [] };
     renderPage();
