@@ -104,7 +104,11 @@ function Row({
     </>
   );
   if (!line.to) return <li className={ROW}>{content}</li>;
-  const signed = (v: number) => `${v > 0 ? "+" : ""}${money(v)}`;
+  // A change that rounds away to zero gets no sign (Intl keeps one on -0.3: "-€0").
+  const signed = (v: number) => {
+    const text = money(v);
+    return /[1-9]/.test(text) ? `${v > 0 ? "+" : ""}${text}` : money(0);
+  };
   return (
     <li>
       <button

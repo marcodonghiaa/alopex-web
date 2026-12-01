@@ -117,6 +117,43 @@ describe("AllocationChart", () => {
     expect(within(sheet).getByText("−€50.00")).toBeInTheDocument();
   });
 
+  // polish P2-5 (UX P2-1): a change that rounds to zero read "−€0". Also the debts change sign:
+  // debts going down is a rise in net worth. fails_when=a rounded-away change keeps a sign, or
+  // a fall in debts shows as a fall
+  it("writes a change that rounds to zero without a sign, and a fall in debts as a rise", async () => {
+    const whole = (v: number) =>
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+      }).format(v);
+    const start = { ...live(300.2), snapshot_date: "2026-01-01" };
+    const { unmount } = render(
+      <AllocationChart
+        history={[]}
+        snapshots={[start, live(300)]}
+        rangeStart="2026-01-01"
+        rangeLabel="Year to date"
+        format={whole}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Debts/ }));
+    let sheet = await screen.findByRole("dialog", { name: "Debts" });
+    expect(within(sheet).getByText("€0")).toBeInTheDocument();
+    unmount();
+    render(
+      <AllocationChart
+        history={[]}
+        snapshots={[{ ...live(300), snapshot_date: "2026-01-01" }, live(100)]}
+        rangeStart="2026-01-01"
+        rangeLabel="Year to date"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Debts/ }));
+    sheet = await screen.findByRole("dialog", { name: "Debts" });
+    expect(within(sheet).getByText("+€200.00")).toBeInTheDocument();
+  });
+
   it("leaves the change out when the range starts before any breakdown", async () => {
     render(
       <AllocationChart
