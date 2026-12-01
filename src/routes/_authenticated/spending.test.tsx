@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -199,27 +199,29 @@ describe("Spending page breakdown", () => {
     }
   });
 
-  // protects=spending history import is reachable from Spending, opening on spending;
-  // fails_when=the link goes away with the old Import page or lands on net worth
-  it("links to Settings › Import for past months, opened on spending", () => {
+  // S6 (native feel): importing is for months with nothing in them, so the link sits in the empty
+  // month (and Settings › Import), not as a stray caption under every month.
+  it("offers Settings › Import for past months in an empty month only", async () => {
     spendByMonth = { "2026-11-01": october };
     renderPage();
+    await screen.findAllByRole("link", { name: /%/ });
+    expect(screen.queryByRole("link", { name: /Import past months/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    await screen.findByText("No spending recorded for October 2026.");
     expect(
-      screen
-        .getByRole("link", { name: "Import past months from a spreadsheet" })
-        .getAttribute("href"),
-    ).toBe("/settings/import#spending");
+      screen.getByRole("link", { name: "Import past months from a spreadsheet" }),
+    ).toHaveAttribute("href", "/settings/import#spending");
   });
 
   // iOS view (fonts): the label over the figure is set like Net Worth's "Year to date".
   it("labels the figure in Net Worth's range-line style", async () => {
     spendByMonth = { "2026-11-01": october };
     renderPage();
-    expect(await screen.findByText("Spent")).toHaveClass(
+    expect(await screen.findByText("So far")).toHaveClass(
       "text-[0.9375rem]",
       "text-muted-foreground",
     );
-    expect(screen.getByText("Spent")).not.toHaveClass("font-medium");
+    expect(screen.getByText("So far")).not.toHaveClass("font-medium");
   });
 
   // Whiteboard: the comparison is the headline chip (like Net Worth), not a sentence.
@@ -263,17 +265,71 @@ describe("Spending page breakdown", () => {
     );
   });
 
-  // The running month gets the same chip as any other: no "so far" wording.
-  it("compares the running month the same way", async () => {
+  // S5 (native feel): on Dec 1 one day against all of November read as a green -68%. The
+  // running month says "So far", its chip stays neutral and names the whole month it compares to.
+  it("keeps the running month's comparison neutral, against the whole last month", async () => {
     spendByMonth = {
       "2026-11-01": october,
       "2026-10-01": [{ category: "Housing", spend_eur: 1500 }],
     };
     renderPage();
     const chip = await screen.findByRole("button", { name: "Show change as amount" });
-    expect(chip).toHaveClass("text-positive");
-    expect(screen.getByText("vs October")).toBeInTheDocument();
-    expect(screen.queryByText(/so far|already|all of/)).toBeNull();
+    expect(chip).toHaveClass("text-muted-foreground");
+    expect(chip).not.toHaveClass("text-positive");
+    expect(screen.getByText("So far")).toBeInTheDocument();
+    expect(screen.queryByText("Spent")).toBeNull();
+    expect(screen.getByText("vs all of October")).toBeInTheDocument();
+  });
+
+  it("keeps the toned chip and 'Spent' once the month is over", async () => {
+    spendByMonth = {
+      "2026-10-01": [{ category: "Housing", spend_eur: 900 }],
+      "2026-09-01": [{ category: "Housing", spend_eur: 1000 }],
+    };
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Previous month" }));
+    expect(await screen.findByText("Spent")).toBeInTheDocument();
+    expect(screen.queryByText("So far")).toBeNull();
+    expect(screen.queryByText(/all of/)).toBeNull();
+  });
+
+  // S4: the bar keeps the month once the month row has scrolled away, as on Activity.
+  it("puts the month in the phone top bar", async () => {
+    const slot = document.createElement("div");
+    slot.id = "phone-bar-title";
+    document.body.append(slot);
+    try {
+      spendByMonth = { "2026-11-01": october };
+      renderPage();
+      await screen.findAllByRole("link", { name: /%/ });
+      expect(slot).toHaveTextContent("Spending · Nov 2026");
+    } finally {
+      slot.remove();
+    }
+  });
+
+  // S8: a desktop opened on the month with no page name; the phone bar names it already.
+  it("names the page on a desktop only", async () => {
+    spendByMonth = { "2026-11-01": october };
+    renderPage();
+    const h1 = screen.getByRole("heading", { level: 1, name: "Spending" });
+    expect(h1).toHaveClass("max-md:sr-only");
+    expect(h1).not.toHaveClass("sr-only");
+  });
+
+  // S7: on a desktop the list ran 960px wide, the name 790px from its amount.
+  it("keeps the page to the stripes' width", async () => {
+    spendByMonth = { "2026-11-01": october };
+    renderPage();
+    const [row] = await screen.findAllByRole("link", { name: /%/ });
+    expect(row!.closest(".max-w-2xl")).not.toBeNull();
+  });
+
+  // S11: loading looks like the page it turns into: figure, bar and rows.
+  it("loads in the page's shape", () => {
+    renderPage();
+    const loading = screen.getByLabelText("Loading spending");
+    expect(loading.querySelectorAll("[data-skeleton-row]")).toHaveLength(4);
   });
 
   it("shows no comparison when last month has no spend", async () => {
@@ -324,30 +380,35 @@ describe("Spending page 'not worth it' card", () => {
     regretRows = [];
   });
 
-  it("titles the card with the total, closed until a category is tapped", async () => {
+  // S10: a muted caption over the card, like the list sections, not an 18px bold title.
+  it("captions the card with the total", async () => {
     renderPage();
     const card = await screen.findByRole("region", { name: "Not worth it" });
-    expect(card).toHaveTextContent("Not worth it€42.00");
+    expect(within(card).getByText("Not worth it · €42.00")).toHaveClass("text-muted-foreground");
     const row = screen.getByRole("button", { name: /Shopping/ });
-    expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).toHaveTextContent("2 purchases");
+    expect(row).toHaveClass("active:bg-accent");
+    expect(row).not.toHaveAttribute("aria-expanded");
     expect(screen.queryByText("Amazon")).toBeNull();
   });
 
-  it("opens a category to its purchases, newest first, each linking to Activity", async () => {
+  // S3: a group drills in to a sheet of standard rows, not a web accordion.
+  it("opens a category's purchases in a sheet, newest first, each linking to Activity", async () => {
     renderPage();
     const row = await screen.findByRole("button", { name: /Shopping/ });
+    expect(row).toHaveAttribute("aria-haspopup", "dialog");
     await userEvent.click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    const amazon = screen.getByText("Amazon").closest("a")!;
+    const sheet = await screen.findByRole("dialog", { name: "Shopping" });
+    const amazon = within(sheet).getByText("Amazon").closest("a")!;
     expect(amazon).toHaveAttribute("href", "/transactions?month=2026-11&highlight=r1");
     expect(amazon).toHaveTextContent("€30.00");
     // Activity scrolls to the row; the router's scroll-to-top must not undo it.
     expect(amazon).toHaveAttribute("data-reset-scroll", "false");
-    const items = screen
+    const items = within(sheet)
       .getAllByRole("link")
       .filter((a) => a.getAttribute("href")?.includes("highlight"));
     expect(items.map((a) => a.textContent?.startsWith("Amazon"))).toEqual([false, true]);
     expect(items[0]).toHaveTextContent("—");
+    expect(within(sheet).getByText("€42.00")).toBeInTheDocument();
   });
 });

@@ -1,12 +1,12 @@
 import { dateLocale } from "@/lib/locale";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ChevronDown, ThumbsDown } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { CategoryAvatar } from "@/components/category-avatar";
 import { CategoryRow } from "@/components/spending/category-row";
 import { supabase } from "@/integrations/supabase/client";
-import { formatDay, formatISODate, monthBounds } from "@/lib/date";
+import { formatISODate, monthBounds } from "@/lib/date";
 import { cleanMerchantName } from "@/lib/merchant-name";
 import { categoryColor, SORTING_WINDOW_MS, UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { shareSummary } from "@/lib/chart-summary";
@@ -15,18 +15,20 @@ import { TONE_TEXT } from "@/lib/tone";
 import {
   formatEur,
   monthFromParam,
-  monthParam,
   monthSearch,
   personalAmountEur,
   startOfMonth,
 } from "@/lib/transactions";
+import { PhoneBarTitle } from "@/components/phone-bar-action";
+import { SpendSheet } from "@/components/spending/spend-sheet";
+import type { Purchase } from "@/lib/category-purchases";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { Stripes } from "@/components/share-bar";
 import { EmptyState } from "@/components/empty-state";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { GroupedList } from "@/components/ui/grouped-list";
+import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_authenticated/spending")({
@@ -60,19 +62,12 @@ interface RegretRow {
   booking_date: string | null;
 }
 
-interface RegretPurchase {
-  ref: string | null;
-  name: string | null;
-  date: string | null;
-  amount: number;
-}
-
 interface RegretGroup {
   category: string;
   total: number;
   count: number;
   /** Newest first. */
-  purchases: Array<RegretPurchase>;
+  purchases: Array<Purchase>;
 }
 
 async function fetchSpendForMonth(month: Date): Promise<Array<MonthlySpendRow>> {
@@ -179,189 +174,201 @@ function SpendingPage() {
   const goToPrevMonth = () => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1));
 
   const canGoNext = month < startOfMonth(new Date());
+  // The running month is only part spent: against all of last month it always reads as a drop,
+  // so it says "So far" and its chip stays neutral.
+  const running = !canGoNext;
+  const monthShort = month.toLocaleDateString(dateLocale(), { month: "short", year: "numeric" });
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 md:py-12">
-      {/* One header: the month and its arrows; the figure below is the page's answer */}
-      <h1 className="sr-only">Spending by category</h1>
+      {/* Rows read name-to-amount at a glance only this wide; the stripes were already. */}
+      <div className="max-w-2xl">
+        {/* The page's name on a desktop; on a phone the top bar names it, with the month. */}
+        <h1 className="mb-1 text-[0.9375rem] text-muted-foreground max-md:sr-only">Spending</h1>
+        <PhoneBarTitle>{`Spending · ${monthShort}`}</PhoneBarTitle>
 
-      {spendQuery.isError && (
-        <Alert className="mb-6">Couldn't load spending data: {spendQuery.error.message}</Alert>
-      )}
+        {spendQuery.isError && (
+          <Alert className="mb-6">Couldn't load spending data: {spendQuery.error.message}</Alert>
+        )}
 
-      {regretQuery.isError && (
-        <Alert className="mb-6">
-          Couldn't load your "worth it?" answers: {regretQuery.error.message}
-        </Alert>
-      )}
+        {regretQuery.isError && (
+          <Alert className="mb-6">
+            Couldn't load your "worth it?" answers: {regretQuery.error.message}
+          </Alert>
+        )}
 
-      <MonthSwitcher
-        className="mb-6"
-        label={monthLabel}
-        onPrev={goToPrevMonth}
-        onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-        canGoNext={canGoNext}
-      />
-
-      {/* A failed load shows only the alert above: no spending is not the same as no data. */}
-      {spendQuery.isPending ? (
-        <Skeleton className="h-80" />
-      ) : spendQuery.data === undefined ? null : rows.length === 0 ? (
-        <EmptyState
-          title={`No spending recorded for ${monthLabel}.`}
-          action={
-            <Button variant="quiet" onClick={goToPrevMonth} className="bg-muted">
-              Previous month
-            </Button>
-          }
+        <MonthSwitcher
+          className="mb-6"
+          label={monthLabel}
+          onPrev={goToPrevMonth}
+          onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+          canGoNext={canGoNext}
         />
-      ) : (
-        <>
-          {/* Headline: the month's spend, then how it splits by category */}
-          <section aria-label={`Spent in ${monthLabel}`} className="mb-8">
-            <p className="text-[0.9375rem] text-muted-foreground">Spent</p>
-            {/* The change chip as on Net Worth: less spent reads green */}
-            <div className="mt-1">
-              <HeadlineFigure
-                value={total}
-                currency="EUR"
-                change={
-                  change
-                    ? {
-                        value: change.delta,
-                        percent: change.delta / prevTotal,
-                        className: TONE_TEXT[change.tone],
-                      }
-                    : undefined
-                }
-              />
-            </div>
-            {change && (
-              <p className="mt-1 text-[0.8125rem] text-muted-foreground">vs {prevMonthName}</p>
-            )}
-            {/* The stripes show the split at a glance; each row below names its own share */}
-            <div className="mt-5 max-w-2xl">
-              <Stripes
-                label={shareSummary(
-                  "Spend by category",
-                  rows.map((r) => ({ label: r.category, value: r.spend_eur })),
-                )}
-                shares={rows.map((r) => ({
-                  label: r.category,
-                  value: r.spend_eur,
-                  color: categoryColor(r.category),
-                }))}
-              />
-            </div>
-          </section>
 
-          {/* Breakdown list */}
-          <GroupedList>
-            <ul className="divide-y divide-hairline">
-              {rows.map((row) => (
-                <CategoryRow
-                  key={row.category}
-                  category={row.category}
-                  total={row.spend_eur}
-                  share={sharePercent(row.spend_eur, total)}
-                  month={month}
-                  sorting={row.category === UNCATEGORIZED_LABEL && sortingQuery.data === true}
+        {/* A failed load shows only the alert above: no spending is not the same as no data. */}
+        {spendQuery.isPending ? (
+          <SpendingSkeleton />
+        ) : spendQuery.data === undefined ? null : rows.length === 0 ? (
+          <EmptyState
+            title={`No spending recorded for ${monthLabel}.`}
+            action={
+              <div className="flex flex-col items-center gap-2">
+                <Button variant="quiet" onClick={goToPrevMonth} className="bg-muted">
+                  Previous month
+                </Button>
+                <Link
+                  to="/settings/import"
+                  hash="spending"
+                  className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-2 hover:underline"
+                >
+                  Import past months from a spreadsheet
+                </Link>
+              </div>
+            }
+          />
+        ) : (
+          <>
+            {/* Headline: the month's spend, then how it splits by category */}
+            <section aria-label={`Spent in ${monthLabel}`} className="mb-8">
+              <p className="text-[0.9375rem] text-muted-foreground">
+                {running ? "So far" : "Spent"}
+              </p>
+              {/* The change chip as on Net Worth: less spent reads green */}
+              <div className="mt-1">
+                <HeadlineFigure
+                  value={total}
+                  currency="EUR"
+                  change={
+                    change
+                      ? {
+                          value: change.delta,
+                          percent: change.delta / prevTotal,
+                          className: TONE_TEXT[running ? "neutral" : change.tone],
+                        }
+                      : undefined
+                  }
                 />
-              ))}
-            </ul>
-          </GroupedList>
-        </>
-      )}
+              </div>
+              {change && (
+                <p className="mt-1 text-[0.8125rem] text-muted-foreground">
+                  {running ? `vs all of ${prevMonthName}` : `vs ${prevMonthName}`}
+                </p>
+              )}
+              {/* The stripes show the split at a glance; each row below names its own share */}
+              <div className="mt-5">
+                <Stripes
+                  label={shareSummary(
+                    "Spend by category",
+                    rows.map((r) => ({ label: r.category, value: r.spend_eur })),
+                  )}
+                  shares={rows.map((r) => ({
+                    label: r.category,
+                    value: r.spend_eur,
+                    color: categoryColor(r.category),
+                  }))}
+                />
+              </div>
+            </section>
 
-      <RegretCard groups={regretRows} month={month} />
-      <p className="mt-6 px-1">
-        <Link
-          to="/settings/import"
-          hash="spending"
-          className="-my-2.5 inline-flex min-h-11 items-center text-xs text-primary underline-offset-2 hover:underline"
-        >
-          Import past months from a spreadsheet
-        </Link>
-      </p>
+            {/* Breakdown list */}
+            <GroupedList>
+              <ul className="divide-y divide-hairline">
+                {rows.map((row) => (
+                  <CategoryRow
+                    key={row.category}
+                    category={row.category}
+                    total={row.spend_eur}
+                    share={sharePercent(row.spend_eur, total)}
+                    month={month}
+                    sorting={row.category === UNCATEGORIZED_LABEL && sortingQuery.data === true}
+                  />
+                ))}
+              </ul>
+            </GroupedList>
+          </>
+        )}
+
+        <RegretCard groups={regretRows} month={month} />
+      </div>
     </div>
   );
 }
 
-// Purchases answered "not worth it", as their own card: a category opens to its purchases,
-// and each one opens in Activity on its row.
+// The page's shape while it loads: the figure, the stripes, and rows (avatar and two lines).
+function SpendingSkeleton() {
+  return (
+    <div aria-label="Loading spending" role="status">
+      <Skeleton className="mb-2 h-4 w-12" />
+      <Skeleton className="mb-5 h-10 w-48" />
+      <Skeleton className="mb-8 h-2 w-full" />
+      <GroupedList>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} data-skeleton-row className="flex items-center gap-3 px-4 py-3 sm:px-5">
+            <Skeleton className="size-10 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-1/3" />
+              <Skeleton className="h-3 w-12" />
+            </div>
+            <Skeleton className="h-3.5 w-16" />
+          </div>
+        ))}
+      </GroupedList>
+    </div>
+  );
+}
+
+// Purchases answered "not worth it", as their own card: a category drills in to its purchases
+// in a sheet, and each one opens in Activity on its row.
 function RegretCard({ groups, month }: { groups: Array<RegretGroup>; month: Date }) {
-  const [open, setOpen] = useState<string | null>(null);
+  // The group stays picked after the sheet closes, so the sheet can slide away with its rows.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   if (groups.length === 0) return null;
   const total = groups.reduce((sum, g) => sum + g.total, 0);
+  const openGroup = groups.find((g) => g.category === picked);
   return (
-    <section aria-label="Not worth it" className="mt-6">
+    <section aria-label="Not worth it" className="mt-8">
+      <SectionTitle variant="label">{`Not worth it · ${formatEur(total)}`}</SectionTitle>
       <GroupedList>
-        <h2 className="flex items-center gap-2 px-4 py-3 text-lg font-semibold text-foreground sm:px-5">
-          <ThumbsDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="flex-1">Not worth it</span>
-          <span className="font-figure">{formatEur(total)}</span>
-        </h2>
         <ul className="divide-y divide-hairline">
-          {groups.map((g) => {
-            const isOpen = open === g.category;
-            return (
-              <li key={g.category}>
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  onClick={() => setOpen(isOpen ? null : g.category)}
-                  className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
-                >
-                  <CategoryAvatar
-                    category={g.category === UNCATEGORIZED_LABEL ? null : g.category}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-foreground">{g.category}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {g.count} purchase{g.count === 1 ? "" : "s"}
-                    </span>
+          {groups.map((g) => (
+            <li key={g.category}>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setPicked(g.category);
+                  setOpen(true);
+                }}
+                className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40 active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+              >
+                <CategoryAvatar category={g.category === UNCATEGORIZED_LABEL ? null : g.category} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-foreground">{g.category}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {purchaseCount(g.count)}
                   </span>
-                  <span className="font-figure shrink-0 text-foreground">{formatEur(g.total)}</span>
-                  <ChevronDown
-                    aria-hidden
-                    className={`size-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
-                  />
-                </button>
-                {isOpen && (
-                  <ul className="divide-y divide-hairline bg-muted/40">
-                    {g.purchases.map((p, i) => (
-                      <li key={p.ref ?? i}>
-                        <Link
-                          to="/transactions"
-                          // Activity scrolls to the purchase itself; a reset to the top would undo it.
-                          resetScroll={false}
-                          search={{
-                            month: monthParam(month),
-                            ...(p.ref ? { highlight: p.ref } : {}),
-                          }}
-                          className="flex min-h-11 items-center gap-3 py-2 pr-4 pl-15 text-sm transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:pr-5"
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-foreground">{p.name ?? "—"}</span>
-                            {p.date && (
-                              <span className="block text-xs text-muted-foreground">
-                                {formatDay(p.date)}
-                              </span>
-                            )}
-                          </span>
-                          <span className="font-figure shrink-0 text-foreground">
-                            {formatEur(p.amount)}
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
+                </span>
+                <span className="font-figure shrink-0 text-foreground">{formatEur(g.total)}</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
         </ul>
       </GroupedList>
+      {openGroup && (
+        <SpendSheet
+          open={open}
+          onOpenChange={setOpen}
+          category={openGroup.category}
+          caption={`${purchaseCount(openGroup.count)} not worth it`}
+          total={openGroup.total}
+          month={month}
+          purchases={openGroup.purchases}
+        />
+      )}
     </section>
   );
 }
+
+const purchaseCount = (n: number) => `${n} purchase${n === 1 ? "" : "s"}`;

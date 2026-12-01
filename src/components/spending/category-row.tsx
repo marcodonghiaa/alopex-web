@@ -7,7 +7,8 @@ import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { formatISODate } from "@/lib/date";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { UNCATEGORIZED, formatEur, monthParam } from "@/lib/transactions";
-import { SpendSheet, fetchCategoryPurchases } from "./spend-sheet";
+import { fetchCategoryPurchases } from "@/lib/category-purchases";
+import { SpendSheet } from "./spend-sheet";
 
 const ROW =
   "flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40 active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5";
