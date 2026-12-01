@@ -81,7 +81,7 @@ export interface SplitwiseShare {
   amount_eur: number;
 }
 
-export const SHARE_PREFIX = "sw:";
+const SHARE_PREFIX = "sw:";
 
 export const isSplitwiseShare = (tx: Pick<TransactionRow, "entry_reference">): boolean =>
   tx.entry_reference.startsWith(SHARE_PREFIX);

@@ -1,6 +1,6 @@
 import { dateLocale } from "@/lib/locale";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ThumbsDown } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { CategoryAvatar } from "@/components/category-avatar";
@@ -27,7 +27,7 @@ import { Stripes } from "@/components/share-bar";
 import { EmptyState } from "@/components/empty-state";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
+import { GroupedList } from "@/components/ui/grouped-list";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_authenticated/spending")({
@@ -178,9 +178,6 @@ function SpendingPage() {
   const goToPrevMonth = () => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1));
 
   const canGoNext = month < startOfMonth(new Date());
-  // The running month is only part spent: against all of last month it always reads as a drop,
-  // so it says "So far" and its chip stays neutral.
-  const running = !canGoNext;
   const monthShort = month.toLocaleDateString(dateLocale(), { month: "short", year: "numeric" });
 
   return (
@@ -188,7 +185,7 @@ function SpendingPage() {
       {/* Rows read name-to-amount at a glance only this wide; the stripes were already. */}
       <div className="max-w-2xl">
         {/* The page's name on a desktop; on a phone the top bar names it, with the month. */}
-        <h1 className="mb-1 text-[0.9375rem] text-muted-foreground max-md:sr-only">Spending</h1>
+        <h1 className="sr-only">Spending by category</h1>
         <PhoneBarTitle>{`Spending · ${monthShort}`}</PhoneBarTitle>
 
         {spendQuery.isError && (
@@ -234,9 +231,7 @@ function SpendingPage() {
           <>
             {/* Headline: the month's spend, then how it splits by category */}
             <section aria-label={`Spent in ${monthLabel}`} className="mb-8">
-              <p className="text-[0.9375rem] text-muted-foreground">
-                {running ? "So far" : "Spent"}
-              </p>
+              <p className="text-[0.9375rem] text-muted-foreground">Spent</p>
               {/* The change chip as on Net Worth: less spent reads green */}
               <div className="mt-1">
                 <HeadlineFigure
@@ -247,16 +242,14 @@ function SpendingPage() {
                       ? {
                           value: change.delta,
                           percent: change.delta / prevTotal,
-                          className: TONE_TEXT[running ? "neutral" : change.tone],
+                          className: TONE_TEXT[change.tone],
                         }
                       : undefined
                   }
                 />
               </div>
               {change && (
-                <p className="mt-1 text-[0.8125rem] text-muted-foreground">
-                  {running ? `vs all of ${prevMonthName}` : `vs ${prevMonthName}`}
-                </p>
+                <p className="mt-1 text-[0.8125rem] text-muted-foreground">vs {prevMonthName}</p>
               )}
               {/* The stripes show the split at a glance; each row below names its own share */}
               <div className="mt-5">
@@ -331,9 +324,13 @@ function RegretCard({ groups, month }: { groups: Array<RegretGroup>; month: Date
   const total = groups.reduce((sum, g) => sum + g.total, 0);
   const openGroup = groups.find((g) => g.category === picked);
   return (
-    <section aria-label="Not worth it" className="mt-8">
-      <SectionTitle variant="label">{`Not worth it · ${formatEur(total)}`}</SectionTitle>
+    <section aria-label="Not worth it" className="mt-6">
       <GroupedList>
+        <h2 className="flex items-center gap-2 px-4 py-3 text-lg font-semibold text-foreground sm:px-5">
+          <ThumbsDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex-1">Not worth it</span>
+          <span className="font-figure">{formatEur(total)}</span>
+        </h2>
         <ul className="divide-y divide-hairline">
           {groups.map((g) => (
             <li key={g.category}>

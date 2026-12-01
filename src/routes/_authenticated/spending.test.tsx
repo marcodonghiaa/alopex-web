@@ -227,11 +227,11 @@ describe("Spending page breakdown", () => {
   it("labels the figure in Net Worth's range-line style", async () => {
     spendByMonth = { "2026-11-01": october };
     renderPage();
-    expect(await screen.findByText("So far")).toHaveClass(
+    expect(await screen.findByText("Spent")).toHaveClass(
       "text-[0.9375rem]",
       "text-muted-foreground",
     );
-    expect(screen.getByText("So far")).not.toHaveClass("font-medium");
+    expect(screen.getByText("Spent")).not.toHaveClass("font-medium");
   });
 
   // Whiteboard: the comparison is the headline chip (like Net Worth), not a sentence.
@@ -275,32 +275,17 @@ describe("Spending page breakdown", () => {
     );
   });
 
-  // S5 (native feel): on Dec 1 one day against all of November read as a green -68%. The
-  // running month says "So far", its chip stays neutral and names the whole month it compares to.
-  it("keeps the running month's comparison neutral, against the whole last month", async () => {
+  // The running month gets the same chip as any other: no "so far" wording (Marco 2026-12-01).
+  it("compares the running month the same way", async () => {
     spendByMonth = {
       "2026-11-01": october,
       "2026-10-01": [{ category: "Housing", spend_eur: 1500 }],
     };
     renderPage();
     const chip = await screen.findByRole("button", { name: "Show change as amount" });
-    expect(chip).toHaveClass("text-muted-foreground");
-    expect(chip).not.toHaveClass("text-positive");
-    expect(screen.getByText("So far")).toBeInTheDocument();
-    expect(screen.queryByText("Spent")).toBeNull();
-    expect(screen.getByText("vs all of October")).toBeInTheDocument();
-  });
-
-  it("keeps the toned chip and 'Spent' once the month is over", async () => {
-    spendByMonth = {
-      "2026-10-01": [{ category: "Housing", spend_eur: 900 }],
-      "2026-09-01": [{ category: "Housing", spend_eur: 1000 }],
-    };
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Previous month" }));
-    expect(await screen.findByText("Spent")).toBeInTheDocument();
-    expect(screen.queryByText("So far")).toBeNull();
-    expect(screen.queryByText(/all of/)).toBeNull();
+    expect(chip).toHaveClass("text-positive");
+    expect(screen.getByText("vs October")).toBeInTheDocument();
+    expect(screen.queryByText(/so far|already|all of/i)).toBeNull();
   });
 
   // S4: the bar keeps the month once the month row has scrolled away, as on Activity.
@@ -316,15 +301,6 @@ describe("Spending page breakdown", () => {
     } finally {
       slot.remove();
     }
-  });
-
-  // S8: a desktop opened on the month with no page name; the phone bar names it already.
-  it("names the page on a desktop only", async () => {
-    spendByMonth = { "2026-11-01": october };
-    renderPage();
-    const h1 = screen.getByRole("heading", { level: 1, name: "Spending" });
-    expect(h1).toHaveClass("max-md:sr-only");
-    expect(h1).not.toHaveClass("sr-only");
   });
 
   // S7: on a desktop the list ran 960px wide, the name 790px from its amount.
@@ -404,19 +380,12 @@ describe("Spending page 'not worth it' card", () => {
     regretRows = [];
   });
 
-  // S10: a muted caption over the card, like the list sections, not an 18px bold title.
-  // A purchase others owe all of cost me nothing: it isn't a regret of mine (€0.00 rows).
-  it("asks only for purchases that cost me something", async () => {
-    txLt.length = 0;
-    renderPage();
-    await screen.findByRole("region", { name: "Not worth it" });
-    expect(txLt).toContain("personal_signed_amount_eur<0");
-  });
-
-  it("captions the card with the total", async () => {
+  it("titles the card with the total", async () => {
     renderPage();
     const card = await screen.findByRole("region", { name: "Not worth it" });
-    expect(within(card).getByText("Not worth it · €42.00")).toHaveClass("text-muted-foreground");
+    const title = within(card).getByRole("heading", { level: 2 });
+    expect(title).toHaveTextContent("Not worth it€42.00");
+    expect(title).toHaveClass("text-lg", "font-semibold");
     const row = screen.getByRole("button", { name: /Shopping/ });
     expect(row).toHaveTextContent("2 purchases");
     expect(row).toHaveClass("active:bg-accent");
