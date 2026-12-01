@@ -21,7 +21,8 @@ export type HeadlineChange = {
 };
 
 // The range change beside the figure, Trade Republic style: a percent with an arrow; a tap
-// swaps it to the amount and back. Without a percent it is just the amount.
+// swaps it to the amount and back. Without a percent it is just the amount. The tappable one sits
+// on a faint pill so it reads as a control (the 44px hit area stays on the button around it).
 function ChangeChip({ change, currency }: { change: HeadlineChange; currency: string }) {
   const [asAmount, setAsAmount] = useState(false);
   const arrow = change.value < 0 ? "▼" : "▲";
@@ -33,9 +34,11 @@ function ChangeChip({ change, currency }: { change: HeadlineChange; currency: st
       type="button"
       onClick={() => setAsAmount((v) => !v)}
       aria-label={asAmount ? "Show change as percent" : "Show change as amount"}
-      className={`${base} -my-3 rounded-full px-1 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
+      className={`${base} -my-3 rounded-full py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
     >
-      {asAmount ? amount : `${arrow} ${formatPercent(Math.abs(change.percent), { digits: 2 })}`}
+      <span className="rounded-full bg-muted/60 px-2 py-0.5 transition-colors hover:bg-muted">
+        {asAmount ? amount : `${arrow} ${formatPercent(Math.abs(change.percent), { digits: 2 })}`}
+      </span>
     </button>
   );
 }
