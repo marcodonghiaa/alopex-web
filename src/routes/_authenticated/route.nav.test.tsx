@@ -906,16 +906,24 @@ describe("desktop sidebar toggle", () => {
     expect(hideBtn()).toHaveAttribute("aria-keyshortcuts", "Meta+B Control+B");
   });
 
-  // fails_when=a phone shows the desktop Show button or loses its layout
-  it("never shows on a phone", () => {
+  // polish-1 #10: fails_when=hiding the desktop sidebar changes anything a phone shows
+  it("leaves the phone bars and page spacing as they are", () => {
     rows.current = [];
+    const phoneParts = () => [
+      document.querySelector('[data-phone-bar="top"]')!.className,
+      document.querySelector('[data-phone-bar="bottom"]')!.className,
+      // The page's phone spacing; only its md: left padding may differ.
+      main().className.replace(/md:pl-\S+/, ""),
+    ];
+    const shown = renderLayout();
+    const before = phoneParts();
+    shown.unmount();
     localStorage.setItem("alopex.sidebarHidden", "1");
     renderLayout();
     try {
-      expect(showBtn().className).toMatch(/(^| )hidden( |$)/);
-      expect(showBtn().className).toContain("md:flex");
-      expect(aside().className).toMatch(/(^| )hidden( |$)/);
-      expect(main().className).toContain("pt-[calc(2.75rem");
+      expect(phoneParts()).toEqual(before);
+      // The Show button is desktop-only, like the sidebar it brings back.
+      expect(showBtn().className).toMatch(/(^| )hidden .*md:flex/);
     } finally {
       localStorage.clear();
     }
