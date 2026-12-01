@@ -648,8 +648,8 @@ function AuthenticatedLayout() {
         <footer
           className={cn(
             "mx-auto px-4 pb-8 sm:px-8 md:pb-12",
-            // Settings pages are one narrower column: the footer lines up with it.
-            inSettings ? "max-w-2xl" : "max-w-5xl",
+            // Settings pages are one narrower column: the footer lines up with it (Rules is wide).
+            inSettings && pathname !== "/rules" ? "max-w-2xl" : "max-w-5xl",
             inSettings && pathname !== "/settings" && "max-md:hidden",
           )}
         >
