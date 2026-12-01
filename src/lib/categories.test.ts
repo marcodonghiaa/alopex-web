@@ -5,7 +5,9 @@ import {
   categoryColor,
   categoryIconName,
   categoryTone,
+  categoryLabel,
   checkCategoryName,
+  isBeingSorted,
 } from "./categories";
 
 describe("categoryColor", () => {
@@ -101,5 +103,35 @@ describe("checkCategoryName", () => {
     expect(checkCategoryName("groceries", ["Groceries"]).error).toBe(
       '"groceries" is already in the list.',
     );
+  });
+});
+
+// protects=a row the sync just added reads "Sorting…", not "Uncategorized", until post-sync sorts it;
+// fails_when=a fresh row says Uncategorized, or a row that stayed unsorted says Sorting forever
+describe("isBeingSorted / categoryLabel", () => {
+  const now = Date.parse("2026-12-01T05:20:00Z");
+  const fresh = { category: null, created_at: "2026-12-01T05:17:05Z" };
+  const old = { category: null, created_at: "2026-12-01T04:40:00Z" };
+
+  it("is true for a row with no category added in the last 30 minutes", () => {
+    expect(isBeingSorted(fresh, now)).toBe(true);
+    expect(categoryLabel(fresh, now)).toBe("Sorting…");
+  });
+
+  it("is false once 30 minutes pass without a category (no AI key, rule-only)", () => {
+    expect(isBeingSorted(old, now)).toBe(false);
+    expect(categoryLabel(old, now)).toBe("Uncategorized");
+  });
+
+  it("is false for a categorized row or one without a creation time", () => {
+    expect(isBeingSorted({ ...fresh, category: "Shopping" }, now)).toBe(false);
+    expect(categoryLabel({ ...fresh, category: "Shopping" }, now)).toBe("Shopping");
+    expect(isBeingSorted({ category: null, created_at: null }, now)).toBe(false);
+    expect(isBeingSorted({ category: null }, now)).toBe(false);
+  });
+
+  it("ignores a creation time in the future or unreadable", () => {
+    expect(isBeingSorted({ category: null, created_at: "2026-12-01T06:00:00Z" }, now)).toBe(false);
+    expect(isBeingSorted({ category: null, created_at: "nope" }, now)).toBe(false);
   });
 });

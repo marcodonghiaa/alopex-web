@@ -17,6 +17,30 @@ export const CATEGORIES = [
 /** What the spending views call a missing category. */
 export const UNCATEGORIZED_LABEL = "Uncategorized";
 
+/** What a row the sync just added reads as until post-sync (15 minutes after each sync) sorts it. */
+export const SORTING_LABEL = "Sorting…";
+
+/** How long a row without a category counts as still being sorted: post-sync runs 15 minutes after the sync. */
+export const SORTING_WINDOW_MS = 30 * 60_000;
+
+/** No category yet, and added recently enough that post-sync hasn't had its turn. */
+export function isBeingSorted(
+  tx: { category: string | null; created_at?: string | null },
+  now: number = Date.now(),
+): boolean {
+  if (tx.category != null || !tx.created_at) return false;
+  const age = now - Date.parse(tx.created_at);
+  return age >= 0 && age < SORTING_WINDOW_MS;
+}
+
+/** A row's category as the lists show it: its name, "Sorting…" while new, else "Uncategorized". */
+export function categoryLabel(
+  tx: { category: string | null; created_at?: string | null },
+  now: number = Date.now(),
+): string {
+  return tx.category ?? (isBeingSorted(tx, now) ? SORTING_LABEL : UNCATEGORIZED_LABEL);
+}
+
 export const TRANSACTION_TYPES = ["Subscription", "One-time"] as const;
 
 // Categories are one hue ordered by lightness, not a rainbow: a colour is a RANK. Rank 0 is

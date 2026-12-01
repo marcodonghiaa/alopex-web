@@ -599,6 +599,50 @@ describe("Activity deep link", () => {
     expect(screen.queryByText("Shop 1")).toBeNull();
   });
 
+  // Bug: Spending showed Uncategorized €1,006.97, its row opened Activity on "No transactions
+  // match your filters." while the cached list (from before the sync added those rows) refetched.
+  it("shows loading, not 'no match', while an older cached list refetches", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    // Cached a while ago, before the sync added an uncategorized row.
+    client.setQueryData(["transactions", monthKey], [row("1")], { updatedAt: 0 });
+    searchParams = { category: "__uncategorized__" };
+    hangTable = "v_transactions_eur";
+    try {
+      renderPage(client);
+      await waitFor(() => expect(client.isFetching({ queryKey: ["transactions"] })).toBe(1));
+      expect(screen.queryAllByText("No transactions match your filters.")).toHaveLength(0);
+      expect(screen.getAllByLabelText("Loading transactions").length).toBeGreaterThan(0);
+    } finally {
+      hangTable = null;
+    }
+  });
+
+  it("labels a row the sync just added 'Sorting…', an older one 'Uncategorized'", async () => {
+    tableData = {
+      v_transactions_eur: [
+        row("1", { category: null, created_at: new Date().toISOString() }),
+        row("2", { category: null, created_at: "2020-01-01T00:00:00Z" }),
+      ],
+    };
+    renderPage();
+    expect((await screen.findAllByText(/Sorting…/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Uncategorized/).length).toBeGreaterThan(0);
+  });
+
+  it("lists the new rows once the refetch lands", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    client.setQueryData(["transactions", monthKey], [row("1")], { updatedAt: 0 });
+    tableData = { v_transactions_eur: [row("1"), row("2", { category: null })] };
+    searchParams = { category: "__uncategorized__" };
+    renderPage(client);
+    expect((await screen.findAllByText("Shop 2")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Shop 1")).toBeNull();
+  });
+
   it("opens on this month with every category without params", async () => {
     tableData = { v_transactions_eur: [row("1"), row("2", { category: "Dine Out" })] };
     renderPage();

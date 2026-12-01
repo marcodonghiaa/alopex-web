@@ -9,7 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { UNCATEGORIZED_LABEL } from "@/lib/categories";
+import { categoryLabel } from "@/lib/categories";
 import { cleanMerchantName } from "@/lib/merchant-name";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -445,7 +445,7 @@ export function TransactionRowView(props: TransactionViewProps) {
   const pending = !!tx.pending;
   const notes = [
     pending ? "Pending" : null,
-    tx.category ?? UNCATEGORIZED_LABEL,
+    categoryLabel(tx),
     typeNote(tx),
     splitNote(tx),
     tagLine(tx) || null,
@@ -562,7 +562,7 @@ function PendingCardView(props: TransactionViewProps) {
             {cleanMerchantName(tx.creditor_name) ?? "—"}
           </p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            Pending · {tx.category ?? UNCATEGORIZED_LABEL}
+            Pending · {categoryLabel(tx)}
           </p>
         </div>
         <AmountText tx={tx} />
@@ -624,7 +624,7 @@ function BookedCardView(props: TransactionViewProps) {
           )}
           <span className="truncate">
             {[
-              tx.category ?? UNCATEGORIZED_LABEL,
+              categoryLabel(tx),
               typeNote(tx),
               tx.flow_type === "refunded" ? "Refunded" : null,
               splitNote(tx),

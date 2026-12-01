@@ -536,6 +536,9 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
   const forOthersForced = search.trim() !== "" || mine.length === 0;
   const forOthersOpen = forOthers.length > 0 && (showForOthers || forOthersForced);
   const visible = forOthersOpen ? filtered : mine;
+  // Nothing to list yet while a refetch may bring rows (an older cached list, rows the sync just
+  // added): show loading, not an empty state that says nothing matches.
+  const listLoading = txQuery.isPending || (filtered.length === 0 && txQuery.isFetching);
   // A row whose share crossed 0 while its sheet was open moves list as the sheet closes, taking
   // the sheet's trigger with it: focus its new Edit button, or the toggle if it went out of sight.
   const forOthersToggle = useRef<HTMLButtonElement>(null);
@@ -1015,8 +1018,8 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
 
       {/* Register: day groups on a phone, one table from md up */}
       <div className="md:hidden">
-        {txQuery.isPending ? (
-          <div className="space-y-3 rounded-lg bg-card p-4">
+        {listLoading ? (
+          <div aria-label="Loading transactions" className="space-y-3 rounded-lg bg-card p-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-14" />
             ))}
@@ -1072,9 +1075,9 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
               aria-busy={stale || undefined}
               className={cn("transition-opacity", stale && "pointer-events-none opacity-50")}
             >
-              {txQuery.isPending ? (
+              {listLoading ? (
                 Array.from({ length: 8 }).map((_, i) => (
-                  <tr key={i} className="border-b last:border-0">
+                  <tr key={i} aria-label="Loading transactions" className="border-b last:border-0">
                     <td colSpan={4} className="px-4 py-3">
                       <Skeleton className="h-5" />
                     </td>
