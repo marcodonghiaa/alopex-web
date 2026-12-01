@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SheetValue } from "./sheet-value";
 import { parseQuantity } from "@/lib/holdings";
 import { formatMoney } from "@/lib/transactions";
 
@@ -47,9 +48,9 @@ export function AmountEditor({
           type="button"
           aria-label="Change amount"
           disabled={saving}
-          className="cursor-pointer font-figure text-foreground decoration-dotted underline-offset-4 hover:underline disabled:opacity-60"
+          className="-my-3 flex min-h-11 cursor-pointer items-center py-3 font-figure disabled:opacity-60"
         >
-          {formatMoney(amount, currency)}
+          <SheetValue>{formatMoney(amount, currency)}</SheetValue>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 space-y-2.5 p-3">

@@ -26,7 +26,7 @@ import { GroupedList } from "@/components/ui/grouped-list";
 import { BrandMark } from "@/components/brand-mark";
 import { TrustNote } from "@/components/trust-note";
 import { DemoBadge } from "@/components/demo-badge";
-import { PHONE_BAR_ACTION_ID } from "@/components/phone-bar-action";
+import { PHONE_BAR_ACTION_ID, PHONE_BAR_TITLE_ID } from "@/components/phone-bar-action";
 import { NavBadge } from "@/components/nav-badge";
 import { groupStreams, romeToday } from "@/lib/recurring";
 import { useRecurringStreams } from "@/lib/use-recurring-streams";
@@ -274,14 +274,29 @@ function AuthenticatedLayout() {
   // iOS large titles: the top bar names the page only once its own large title has scrolled under.
   const [largeTitleShown, setLargeTitleShown] = useState(false);
   useEffect(() => {
-    const title = page.current?.querySelector("h1.ios-large-title");
-    setLargeTitleShown(!!title);
-    if (!title || typeof IntersectionObserver === "undefined") return;
+    const root = page.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+    let watched: Element | null = null;
     const io = new IntersectionObserver(([e]) => setLargeTitleShown(!!e?.isIntersecting), {
       rootMargin: "-56px 0px 0px 0px",
     });
-    io.observe(title);
-    return () => io.disconnect();
+    // The page can render its title after this runs (a lazy route, a loading state), so keep
+    // looking until it's there, and follow it if it's swapped.
+    const find = () => {
+      const title = root.querySelector("h1.ios-large-title");
+      if (title === watched) return;
+      if (watched) io.unobserve(watched);
+      watched = title;
+      setLargeTitleShown(!!title);
+      if (title) io.observe(title);
+    };
+    find();
+    const mo = new MutationObserver(find);
+    mo.observe(root, { childList: true, subtree: true });
+    return () => {
+      mo.disconnect();
+      io.disconnect();
+    };
   }, [pathname]);
 
   // A More link to the page you're on only closes the sheet: navigating would replace the
@@ -425,7 +440,11 @@ function AuthenticatedLayout() {
           is still on screen. */}
       <div
         data-phone-bar="top"
-        className="glass fixed inset-x-0 top-0 z-30 grid h-[calc(2.75rem+env(safe-area-inset-top))] grid-cols-[1fr_auto_1fr] items-center border-b px-1 pt-[env(safe-area-inset-top)] md:hidden"
+        className={cn(
+          "glass fixed inset-x-0 top-0 z-30 grid h-[calc(2.75rem+env(safe-area-inset-top))] grid-cols-[1fr_auto_1fr] items-center border-b px-1 pt-[env(safe-area-inset-top)] transition-colors md:hidden",
+          // iOS: no hairline under the bar while the large title sits right below it.
+          largeTitleShown && "border-transparent",
+        )}
       >
         <div>
           {pushed && (
@@ -446,7 +465,9 @@ function AuthenticatedLayout() {
             largeTitleShown && "opacity-0",
           )}
         >
-          {phoneTitle(pathname)}
+          {/* A page's own bar title (PhoneBarTitle) replaces the menu name. */}
+          <span id={PHONE_BAR_TITLE_ID} className="peer empty:hidden" />
+          <span className="peer-[:not(:empty)]:hidden">{phoneTitle(pathname)}</span>
         </span>
         {/* A page's own action (PhoneBarAction) sits left of the demo badge. */}
         <div className="flex items-center gap-1 justify-self-end">
