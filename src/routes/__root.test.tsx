@@ -72,3 +72,19 @@ describe("link-preview tags", () => {
     for (const m of images) expect(m["content"]).toMatch(/^\/og-image\.png$/);
   });
 });
+
+// N12: the dark status bar was pure black over a blue-black page, a visible strip.
+// fails_when=theme-color differs from the --background token of its scheme
+describe("status bar colour", () => {
+  it("matches the page background in each scheme", () => {
+    const head = (Route.options.head as () => { meta: Array<Record<string, string>> })();
+    const theme = Object.fromEntries(
+      head.meta.filter((m) => m["name"] === "theme-color").map((m) => [m["media"], m["content"]]),
+    );
+    // oklch(0.985 0.003 230) and oklch(0.15 0.008 240) in styles.css, as sRGB hex.
+    expect(theme).toEqual({
+      "(prefers-color-scheme: light)": "#f8fafc",
+      "(prefers-color-scheme: dark)": "#080c0e",
+    });
+  });
+});
