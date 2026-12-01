@@ -68,10 +68,17 @@ export function SpendSheet({
           </div>
         ) : (
           <ul className="divide-y divide-hairline overflow-hidden rounded-lg bg-card">
-            {purchases.length === 0 && (
+            {purchases.length === 0 ? (
               <li className="px-4 py-3 text-sm text-muted-foreground">
                 No single purchases: this total was imported from a spreadsheet.
               </li>
+            ) : (
+              // A spreadsheet month keeps its imported total beside any Splitwise shares.
+              purchases.reduce((sum, p) => sum + p.amount, 0) < total - 0.005 && (
+                <li className="px-4 py-3 text-sm text-muted-foreground">
+                  Part of this total was imported from a spreadsheet.
+                </li>
+              )
             )}
             {purchases.map((p, i) => (
               <li key={p.ref ?? i}>

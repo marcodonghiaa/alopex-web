@@ -8,6 +8,7 @@ const calls: Array<{ table: string; filters: Array<string> }> = [];
 let bankRows: Array<Record<string, unknown>> = [];
 let shareRows: Array<Record<string, unknown>> = [];
 let failBank = false;
+let failShares = false;
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
@@ -22,7 +23,8 @@ vi.mock("@/integrations/supabase/client", () => ({
       q["range"] = (from: number) => ((paged = from > 0), q);
       q["then"] = (resolve: (v: unknown) => void) =>
         resolve(
-          table === "v_transactions_eur" && failBank
+          (table === "v_transactions_eur" && failBank) ||
+            (table === "v_splitwise_eur" && failShares)
             ? { data: null, error: { message: "boom" } }
             : {
                 data: paged ? [] : table === "v_splitwise_eur" ? shareRows : bankRows,
@@ -130,6 +132,7 @@ describe("CategoryRow on a phone", () => {
     bankRows = [];
     shareRows = [];
     failBank = false;
+    failShares = false;
   });
 
   it("opens a sheet with the category's purchases that month, newest first", async () => {
@@ -220,5 +223,35 @@ describe("CategoryRow on a phone", () => {
     renderRow("Housing");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("link")).toHaveClass("active:bg-accent");
+  });
+
+  // A month imported from a spreadsheet that also has Splitwise shares: the shares are listed,
+  // and the note says where the rest of the total came from.
+  it("says when part of the total was imported", async () => {
+    onPhone();
+    shareRows = [{ id: 7, description: "Dinner", booking_date: "2026-10-09", amount_eur: 25 }];
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    expect(
+      await screen.findByText("Part of this total was imported from a spreadsheet."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Dinner")).toBeInTheDocument();
+  });
+
+  it("says nothing about imports when the purchases add up", async () => {
+    onPhone();
+    shareRows = [{ id: 7, description: "Dinner", booking_date: "2026-10-09", amount_eur: 801.96 }];
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    await screen.findByText("Dinner");
+    expect(screen.queryByText(/imported/)).toBeNull();
+  });
+
+  it("says when the Splitwise shares can't load", async () => {
+    onPhone();
+    failShares = true;
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("boom");
   });
 });
