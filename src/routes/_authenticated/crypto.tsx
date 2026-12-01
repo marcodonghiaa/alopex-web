@@ -85,6 +85,23 @@ async function fetchCrypto(): Promise<Array<CryptoRow>> {
   return (data ?? []) as Array<CryptoRow>;
 }
 
+/** H045: coins Coinbase holds for you that have no price (the price sync lists them). */
+async function fetchUnpriced(): Promise<Array<{ asset_symbol: string; amount: number }>> {
+  const { data, error } = await supabase
+    .from("coinbase_unpriced")
+    .select("asset_symbol,amount")
+    .order("asset_symbol");
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** "2 Coinbase coins not priced, so left out of your totals: 12.5 ZZZ, 120.5 EUR." */
+function unpricedNote(coins: Array<{ asset_symbol: string; amount: number }>): string {
+  const list = coins.map((c) => `${formatQuantity(c.amount, 8)} ${c.asset_symbol}`).join(", ");
+  const noun = coins.length === 1 ? "coin" : "coins";
+  return `${coins.length} Coinbase ${noun} not priced, so left out of your totals: ${list}.`;
+}
+
 // EUR like every other figure on the page; USD only when the snapshot has no rate to convert with.
 function formatPrice(asset: AssetGroup): string {
   if (asset.priceEur != null) return formatEur(asset.priceEur);
@@ -125,6 +142,8 @@ function CryptoPage() {
     queryKey: ["crypto-latest"],
     queryFn: fetchCrypto,
   });
+  // A failed read (or a backend without the list yet) just shows no note.
+  const unpriced = useQuery({ queryKey: ["coinbase-unpriced"], queryFn: fetchUnpriced }).data ?? [];
 
   // Sold coins (amount 0) drop out; values follow an amount edited since the last price sync.
   const rows = useMemo(
@@ -437,6 +456,10 @@ function CryptoPage() {
             <p className="mt-2 px-4 text-xs text-muted-foreground md:px-0">Coinbase syncs daily.</p>
           )}
         </>
+      )}
+
+      {unpriced.length > 0 && (
+        <p className="mt-2 px-4 text-xs text-muted-foreground md:px-0">{unpricedNote(unpriced)}</p>
       )}
 
       {/* With something held, adding and importing live behind the "+" (phone) or Add (desktop). */}

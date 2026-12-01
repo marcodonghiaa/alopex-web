@@ -84,6 +84,12 @@ function NotificationsAction() {
   );
 }
 
+/** Whether the getting-started checklist is on screen (it shares WelcomeCard's query). */
+export function useWelcomeChecklistShown(history: number): boolean {
+  const facts = useQuery({ queryKey: ["welcome-facts"], queryFn: fetchWelcomeFacts });
+  return !!facts.data && shouldShowChecklist({ ...facts.data, history });
+}
+
 /** Getting-started checklist. Ticks itself off from your data; gone once a bank and investments are in, or when dismissed. */
 export function WelcomeCard({ history }: { history: number }) {
   const queryClient = useQueryClient();

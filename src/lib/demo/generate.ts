@@ -607,6 +607,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     category_rules,
     transfer_pairs,
     cd_holdings: [],
+    coinbase_unpriced: [],
     crypto_holdings,
     crypto_snapshots,
     fx_rates,

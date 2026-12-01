@@ -14,7 +14,7 @@ import {
   personalAmountEur,
   startOfMonth,
 } from "@/lib/transactions";
-import { fetchIncomeExpenses, incomeExpensesKey, netAfterSpending } from "@/lib/income-expenses";
+import { useMonthNet } from "@/lib/income-expenses";
 import { CategoryRow } from "@/components/spending/category-row";
 import {
   biggestMover,
@@ -116,10 +116,7 @@ function ReportsPage() {
     reconstructed: rebuiltQuery,
     rows: netWorthRows,
   } = useNetWorthSources();
-  const incomeExpensesQuery = useQuery({
-    queryKey: incomeExpensesKey(monthISO),
-    queryFn: () => fetchIncomeExpenses(monthISO),
-  });
+  const monthNet = useMonthNet(monthISO);
   const spendQuery = useQuery({
     queryKey: ["reports-spend", monthISO],
     queryFn: () => fetchSpendByCategory(monthISO),
@@ -145,7 +142,7 @@ function ReportsPage() {
     liveQuery,
     historyQuery,
     rebuiltQuery,
-    incomeExpensesQuery,
+    monthNet.query,
     spendQuery,
     prevSpendQuery,
     subscriptionsQuery,
@@ -170,7 +167,7 @@ function ReportsPage() {
   const monthLabel = month.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" });
   const canGoNext = month < startOfMonth(new Date());
 
-  const net = netAfterSpending(incomeExpensesQuery.data);
+  const net = monthNet.net;
   const spendTotal = categorySpend(spendQuery.data ?? []).reduce((s, r) => s + r.spend_eur, 0);
 
   return (
@@ -214,11 +211,12 @@ function ReportsPage() {
           <HeadlineCard
             icon={<ArrowLeftRight className="size-4" />}
             label="Income minus spending"
-            sublabel={undefined}
+            sublabel={monthNet.importedOnly ? "Imported spending only" : undefined}
             to="/cash-flow"
             search={{ month: monthParam(month) }}
-            pending={incomeExpensesQuery.isPending}
-            // No row: nothing was recorded that month, not a net of zero.
+            pending={monthNet.isPending}
+            // No row: nothing was recorded that month, not a net of zero. Imported spending only:
+            // no income on record, so not a loss either.
             value={net == null ? "—" : formatSignedEur(net)}
             tone={net == null ? "neutral" : toneOf(net)}
           />
