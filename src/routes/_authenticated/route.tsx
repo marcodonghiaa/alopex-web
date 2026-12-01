@@ -281,7 +281,7 @@ function AuthenticatedLayout() {
     const active = document.activeElement;
     const lost = !active || active === document.body || !!sidebar.current?.contains(active);
     if (sidebarHidden && lost) showButton.current?.focus();
-    if (!sidebarHidden && (lost || active === showButton.current)) hideButton.current?.focus();
+    if (!sidebarHidden && lost) hideButton.current?.focus();
   }, [sidebarHidden]);
   const wasInSettings = useRef(inSettings);
   useEffect(() => {
