@@ -825,6 +825,8 @@ describe("desktop sidebar toggle", () => {
       expect(aside()).toHaveAttribute("inert");
       expect(aside().className).toContain("-translate-x-full");
       expect(main().className).not.toContain("md:pl-64");
+      // polish-1 #3: a gutter for the Show button, else it covers the page's heading.
+      expect(main().className).toContain("md:pl-14");
       expect(showBtn()).toHaveAttribute("aria-expanded", "false");
       expect(showBtn()).toHaveAttribute("aria-controls", aside().id);
       expect(document.activeElement).toBe(showBtn());
