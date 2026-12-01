@@ -100,6 +100,18 @@ describe("isSidebarShortcut", () => {
     expect(isSidebarShortcut(key({ key: "x", code: "KeyB", ctrlKey: true }))).toBe(false);
   });
 
+  // polish-1 #6: fails_when=Cmd+B on a narrow window silently hides the desktop sidebar
+  it("does nothing below the desktop width, where there is no sidebar", () => {
+    const matchMedia = vi.fn((q: string) => ({ matches: q === "(max-width: 767px)" }));
+    vi.stubGlobal("matchMedia", matchMedia);
+    expect(isSidebarShortcut(key({ key: "b", metaKey: true }))).toBe(false);
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    expect(isSidebarShortcut(key({ key: "b", metaKey: true }))).toBe(true);
+  });
+
   it("leaves Cmd/Ctrl+B to text fields (bold, editors)", () => {
     for (const tag of ["input", "textarea", "select"]) {
       const el = document.createElement(tag);

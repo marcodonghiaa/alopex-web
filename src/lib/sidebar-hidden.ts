@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { MOBILE_QUERY } from "@/lib/use-is-mobile";
 
 /** This browser's choice to hide the desktop sidebar. A device layout, so sign-out keeps it. */
 export const SIDEBAR_HIDDEN_KEY = "alopex.sidebarHidden";
@@ -55,6 +56,8 @@ export function isSidebarShortcut(e: KeyboardEvent): boolean {
   if (e.repeat || !isB(e) || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
     return false;
   }
+  // Below md there is no sidebar: leave Ctrl+B alone and the desktop choice as it is.
+  if (window.matchMedia(MOBILE_QUERY).matches) return false;
   const t = e.target as HTMLElement | null;
   return !(t?.isContentEditable || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
 }
