@@ -9,6 +9,8 @@ let bankRows: Array<Record<string, unknown>> = [];
 let shareRows: Array<Record<string, unknown>> = [];
 let failBank = false;
 let failShares = false;
+// Reads answer once this settles (a test can hold them to see the loading state).
+let held: Promise<void> = Promise.resolve();
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
@@ -22,14 +24,16 @@ vi.mock("@/integrations/supabase/client", () => ({
       q["or"] = (v: string) => (call.filters.push(`or:${v}`), q);
       q["range"] = (from: number) => ((paged = from > 0), q);
       q["then"] = (resolve: (v: unknown) => void) =>
-        resolve(
-          (table === "v_transactions_eur" && failBank) ||
-            (table === "v_splitwise_eur" && failShares)
-            ? { data: null, error: { message: "boom" } }
-            : {
-                data: paged ? [] : table === "v_splitwise_eur" ? shareRows : bankRows,
-                error: null,
-              },
+        void held.then(() =>
+          resolve(
+            (table === "v_transactions_eur" && failBank) ||
+              (table === "v_splitwise_eur" && failShares)
+              ? { data: null, error: { message: "boom" } }
+              : {
+                  data: paged ? [] : table === "v_splitwise_eur" ? shareRows : bankRows,
+                  error: null,
+                },
+          ),
         );
       return q;
     },
@@ -253,5 +257,47 @@ describe("CategoryRow on a phone", () => {
     renderRow("Housing");
     await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+  });
+
+  // A reference is unique only within its account: two accounts can share one.
+  it("lists two purchases with the same reference from two accounts", async () => {
+    onPhone();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const row = {
+      entry_reference: "same",
+      creditor_name: "Shop",
+      booking_date: "2026-10-03",
+      personal_signed_amount_eur: -10,
+      signed_amount_eur: -10,
+    };
+    bankRows = [row, { ...row, creditor_name: "Other shop" }];
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    await screen.findByText("Other shop");
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
+  // Loading is announced; reopening after an error shows loading, not the old error.
+  it("announces loading, and drops the old error while it reloads", async () => {
+    onPhone();
+    failBank = true;
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    renderRow("Housing");
+    const row = screen.getByRole("button", { name: /Housing/ });
+    await userEvent.click(row);
+    expect(await screen.findByRole("status", { name: "Loading purchases" })).toBeInTheDocument();
+    release();
+    await screen.findByRole("alert");
+    await userEvent.keyboard("{Escape}");
+    failBank = false;
+    held = new Promise((r) => (release = r));
+    await userEvent.click(row);
+    expect(await screen.findByRole("status", { name: "Loading purchases" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    release();
+    held = Promise.resolve();
+    expect(await screen.findByText(/imported/)).toBeInTheDocument();
   });
 });

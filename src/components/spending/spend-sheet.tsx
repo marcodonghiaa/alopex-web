@@ -61,7 +61,7 @@ export function SpendSheet({
         {error ? (
           <Alert>Couldn't load the purchases: {error.message}</Alert>
         ) : purchases === undefined ? (
-          <div aria-label="Loading purchases" className="space-y-2">
+          <div role="status" aria-label="Loading purchases" className="space-y-2">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-16" />
             ))}
@@ -81,7 +81,7 @@ export function SpendSheet({
               )
             )}
             {purchases.map((p, i) => (
-              <li key={p.ref ?? i}>
+              <li key={`${p.ref ?? ""}|${i}`}>
                 <Link
                   to="/transactions"
                   // Activity scrolls to the purchase itself; a reset to the top would undo it.
