@@ -112,7 +112,15 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { Route, MORE_GROUPS, TAB_BAR_ITEMS, isTabPath, phoneParent, phoneTitle } from "./route";
+import {
+  Route,
+  MORE_GROUPS,
+  TAB_BAR_ITEMS,
+  isTabPath,
+  nextTrail,
+  phoneParent,
+  phoneTitle,
+} from "./route";
 
 const Layout = Route.options.component as () => React.JSX.Element;
 const suggested = (id: string) => ({
@@ -802,5 +810,108 @@ describe("phone top bar", () => {
     expect(await bar().findByText("Activity · Nov 2026")).toBeTruthy();
     outlet.current = null;
     path.current = "/";
+  });
+});
+
+// more-score M7: Settings and the way out shared one group; iOS sets the exit apart.
+// fails_when=Settings and Sign out sit in the same grouped list
+describe("More sheet way out", () => {
+  it("puts Sign out in its own group, apart from Settings", () => {
+    rows.current = [];
+    path.current = "/";
+    renderLayout();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("navigation", { name: "More" });
+    const group = (el: Element) => el.closest(".rounded-lg");
+    const settings = within(sheet).getByRole("link", { name: "Settings" });
+    const signOut = within(sheet).getByRole("button", { name: "Sign out" });
+    expect(group(settings)).not.toBe(group(signOut));
+    expect(group(settings)!.children).toHaveLength(1);
+  });
+});
+
+// more-score M11: the trust note and Made with sat under every settings page on a phone.
+// fails_when=a settings sub-page shows the app footer on a phone, or another page loses it
+describe("app footer on a phone", () => {
+  it.each([
+    ["/settings/app", true],
+    ["/rules", true],
+    ["/settings", false],
+    ["/accounts", false],
+  ])("on %s is phone-hidden: %s", (where, hidden) => {
+    path.current = where;
+    try {
+      const { container } = renderLayout();
+      const footer = container.querySelector("main > footer")!;
+      expect(footer.classList.contains("max-md:hidden")).toBe(hidden);
+    } finally {
+      path.current = "/";
+    }
+  });
+});
+
+// more-score M12: iOS names the page Back returns to ("‹ Settings"); ours showed a bare chevron.
+describe("phone Back label", () => {
+  const bar = () => within(document.querySelector<HTMLElement>('[data-phone-bar="top"]')!);
+  const historyLength = (n: number) => vi.spyOn(window.history, "length", "get").mockReturnValue(n);
+
+  it("names the parent on a settings page opened straight", () => {
+    const spy = historyLength(1);
+    path.current = "/settings/app";
+    try {
+      renderLayout();
+      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("Settings");
+    } finally {
+      spy.mockRestore();
+      path.current = "/";
+    }
+  });
+
+  it("names the page you came from inside the app", () => {
+    const spy = historyLength(3);
+    path.current = "/spending";
+    try {
+      const { rerender } = renderLayout();
+      path.current = "/settings/import";
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("Spending");
+    } finally {
+      spy.mockRestore();
+      path.current = "/";
+    }
+  });
+
+  // fails_when=the label guesses: a page whose previous page isn't known gets a bare chevron
+  it("shows only the chevron when Back's target is unknown, and none outside Settings", () => {
+    const spy = historyLength(3);
+    path.current = "/settings/app";
+    try {
+      const { unmount } = renderLayout();
+      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("");
+      unmount();
+      path.current = "/accounts";
+      renderLayout();
+      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("");
+    } finally {
+      spy.mockRestore();
+      path.current = "/";
+    }
+  });
+
+  it("follows pushes and history steps", () => {
+    expect(nextTrail([], "/", false)).toEqual(["/"]);
+    expect(nextTrail(["/"], "/settings", false)).toEqual(["/", "/settings"]);
+    expect(nextTrail(["/", "/settings"], "/settings", false)).toEqual(["/", "/settings"]);
+    // Back from /settings/app to /settings: drop what was above it.
+    expect(nextTrail(["/", "/settings", "/settings/app"], "/settings", true)).toEqual([
+      "/",
+      "/settings",
+    ]);
+    // A step to a page the trail never saw (Forward, or history from before a reload).
+    expect(nextTrail(["/", "/settings"], "/accounts", true)).toEqual(["/accounts"]);
   });
 });
