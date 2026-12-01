@@ -737,7 +737,7 @@ describe("phone top bar", () => {
     path.current = "/rules";
     nav.navigate.mockClear();
     renderLayout();
-    fireEvent.click(bar().getByRole("button", { name: "Back" }));
+    fireEvent.click(bar().getByRole("button", { name: /^Back/ }));
     expect(nav.navigate).toHaveBeenCalledWith({ to: "/settings/personalization", replace: true });
     spy.mockRestore();
     path.current = "/";
@@ -856,6 +856,7 @@ describe("app footer on a phone", () => {
 });
 
 // more-score M12: iOS names the page Back returns to ("‹ Settings"); ours showed a bare chevron.
+// polish F4: its accessible name holds the visible label, so "tap Settings" works by voice.
 describe("phone Back label", () => {
   const bar = () => within(document.querySelector<HTMLElement>('[data-phone-bar="top"]')!);
   const historyLength = (n: number) => vi.spyOn(window.history, "length", "get").mockReturnValue(n);
@@ -865,7 +866,7 @@ describe("phone Back label", () => {
     path.current = "/settings/app";
     try {
       renderLayout();
-      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("Settings");
+      expect(bar().getByRole("button", { name: "Back to Settings" })).toHaveTextContent("Settings");
     } finally {
       spy.mockRestore();
       path.current = "/";
@@ -883,7 +884,7 @@ describe("phone Back label", () => {
           <Layout />
         </QueryClientProvider>,
       );
-      expect(bar().getByRole("button", { name: "Back" })).toHaveTextContent("Spending");
+      expect(bar().getByRole("button", { name: "Back to Spending" })).toHaveTextContent("Spending");
     } finally {
       spy.mockRestore();
       path.current = "/";

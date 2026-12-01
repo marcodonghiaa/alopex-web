@@ -484,7 +484,7 @@ function AuthenticatedLayout() {
             <button
               type="button"
               onClick={goBack}
-              aria-label="Back"
+              aria-label={backLabel ? `Back to ${backLabel}` : "Back"}
               className={cn(
                 "flex h-11 min-w-11 items-center text-primary active:opacity-60",
                 backLabel ? "pr-2" : "justify-center rounded-full",
