@@ -29,4 +29,12 @@ describe("RulesSection", () => {
       "text-foreground",
     );
   });
+
+  // Settings regroup: an iOS group like its siblings, as wide as the page frame.
+  it("is a settings group without its own width cap", () => {
+    render(<RulesSection />);
+    const region = screen.getByRole("region", { name: "Rules" });
+    expect(region).toHaveAttribute("id", "rules");
+    expect(region.querySelector("[class*='max-w-']")).toBeNull();
+  });
 });
