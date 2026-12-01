@@ -1,7 +1,6 @@
 import type { AuthError } from "@supabase/supabase-js";
-import { checkPassword, supabase } from "@/integrations/supabase/client";
-import { functionErrorBody } from "@/lib/function-error";
-import { passwordErrorMessage } from "@/lib/password";
+import { supabase } from "@/integrations/supabase/client";
+import { functionErrorBody, functionErrorMessage } from "@/lib/function-error";
 
 // Two-step sign-in with an authenticator app (Supabase Auth TOTP). The database enforces it:
 // once a user has a verified factor, a session without the code (aal1) gets 403 on every call.
@@ -119,24 +118,20 @@ export async function finishEnrollment(factorId: string, input: string): Promise
 }
 
 /**
- * Remove an authenticator once the user proves it's them: a fresh code, or their password
- * (checked on a throwaway client). The open aal2 session alone already meets Supabase's rule,
- * so without this anyone at an unlocked browser could turn two-step sign-in off.
+ * Remove an authenticator once the user proves it's them: a fresh code, or their password. The
+ * remove-authenticator function checks it on the server, and the database refuses Supabase's own
+ * unenroll of a verified authenticator, so a stolen signed-in session alone can't turn two-step
+ * sign-in off (H359).
  */
 export async function removeAuthenticator(factorId: string, proof: string): Promise<void> {
-  if (cleanCode(proof)) {
-    await verifyMfaCode(proof);
-  } else {
-    if (!proof.trim())
-      throw new Error("Enter your password or a code from your authenticator app.");
-    const { data } = await supabase.auth.getSession();
-    const email = data.session?.user.email;
-    if (!email) throw new Error("You're signed out. Sign in again, then retry.");
-    const { error } = await checkPassword(email, proof);
-    if (error) throw new Error(passwordErrorMessage(error));
-  }
-  const { error } = await supabase.auth.mfa.unenroll({ factorId });
-  if (error) throw error;
+  const code = cleanCode(proof);
+  if (!code && !proof.trim())
+    throw new Error("Enter your password or a code from your authenticator app.");
+  const { error } = await supabase.functions.invoke("remove-authenticator", {
+    body: code ? { factorId, code } : { factorId, password: proof },
+  });
+  if (error)
+    throw new Error(await functionErrorMessage(error, "Couldn't remove the authenticator."));
 }
 
 // The text the backend sends with that refusal. Many pages rethrow `new Error(error.message)`,
