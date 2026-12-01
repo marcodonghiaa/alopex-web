@@ -7,21 +7,14 @@ import { CategoryAvatar } from "@/components/category-avatar";
 import { CategoryRow } from "@/components/spending/category-row";
 import { supabase } from "@/integrations/supabase/client";
 import { formatISODate, monthBounds } from "@/lib/date";
-import { cleanMerchantName } from "@/lib/merchant-name";
 import { categoryColor, SORTING_WINDOW_MS, UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { shareSummary } from "@/lib/chart-summary";
 import { categorySpend, sharePercent, spendChange, type MonthlySpendRow } from "@/lib/spending";
 import { TONE_TEXT } from "@/lib/tone";
-import {
-  formatEur,
-  monthFromParam,
-  monthSearch,
-  personalAmountEur,
-  startOfMonth,
-} from "@/lib/transactions";
+import { formatEur, monthFromParam, monthSearch, startOfMonth } from "@/lib/transactions";
 import { PhoneBarTitle } from "@/components/phone-bar-action";
 import { SpendSheet } from "@/components/spending/spend-sheet";
-import type { Purchase } from "@/lib/category-purchases";
+import { bankPurchase, type Purchase } from "@/lib/category-purchases";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { Stripes } from "@/components/share-bar";
@@ -96,13 +89,8 @@ async function fetchRegretSpend(month: Date): Promise<Array<RegretGroup>> {
   const byCategory = new Map<string, RegretGroup>();
   for (const row of (data ?? []) as Array<RegretRow>) {
     const category = row.category ?? UNCATEGORIZED_LABEL;
-    const amount = personalAmountEur(row);
-    const purchase = {
-      ref: row.entry_reference,
-      name: cleanMerchantName(row.creditor_name),
-      date: row.booking_date,
-      amount,
-    };
+    const purchase = bankPurchase(row);
+    const amount = purchase.amount;
     const existing = byCategory.get(category);
     if (existing) {
       existing.total += amount;

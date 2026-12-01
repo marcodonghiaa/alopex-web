@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
 import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { monthBounds } from "@/lib/date";
 import { cleanMerchantName } from "@/lib/merchant-name";
@@ -14,20 +15,27 @@ export interface Purchase {
   amount: number;
 }
 
-interface BankRow {
-  entry_reference: string;
-  creditor_name: string | null;
-  booking_date: string | null;
-  personal_signed_amount_eur: number | null;
-  signed_amount_eur: number | null;
-}
+type BankRow = Pick<
+  Tables<"v_transactions_eur">,
+  | "entry_reference"
+  | "creditor_name"
+  | "booking_date"
+  | "personal_signed_amount_eur"
+  | "signed_amount_eur"
+>;
 
-interface ShareRow {
-  id: number | string;
-  description: string | null;
-  booking_date: string | null;
-  amount_eur: number | null;
-}
+type ShareRow = Pick<
+  Tables<"v_splitwise_eur">,
+  "id" | "description" | "booking_date" | "amount_eur"
+>;
+
+/** A bank row as a purchase: my share (the split one, if split), cleaned-up merchant name. */
+export const bankPurchase = (r: BankRow): Purchase => ({
+  ref: r.entry_reference,
+  name: cleanMerchantName(r.creditor_name),
+  date: r.booking_date,
+  amount: personalAmountEur(r),
+});
 
 /**
  * The purchases behind one category's month on Spending, newest first: the same rows
@@ -73,17 +81,13 @@ export async function fetchCategoryPurchases(
   const [bankRows, sharesResult] = await Promise.all([bank, shares]);
   if (sharesResult.error) throw sharesResult.error;
   return [
-    ...bankRows.map((r) => ({
-      ref: r.entry_reference,
-      name: cleanMerchantName(r.creditor_name),
-      date: r.booking_date,
-      amount: personalAmountEur(r),
-    })),
+    ...bankRows.map(bankPurchase),
     ...((sharesResult.data ?? []) as Array<ShareRow>).map((s) => ({
       ref: `${SHARE_PREFIX}${s.id}`,
       name: cleanMerchantName(s.description),
       date: s.booking_date,
-      amount: Math.abs(s.amount_eur ?? 0),
+      // Signed as the view adds it up.
+      amount: s.amount_eur ?? 0,
     })),
   ].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 }
