@@ -2,7 +2,7 @@ import { dateLocale } from "@/lib/locale";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CategoryAvatar } from "@/components/category-avatar";
 import { CategoryRow } from "@/components/spending/category-row";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +11,13 @@ import { categoryColor, SORTING_WINDOW_MS, UNCATEGORIZED_LABEL } from "@/lib/cat
 import { shareSummary } from "@/lib/chart-summary";
 import { categorySpend, sharePercent, spendChange, type MonthlySpendRow } from "@/lib/spending";
 import { TONE_TEXT } from "@/lib/tone";
-import { formatEur, monthFromParam, monthSearch, startOfMonth } from "@/lib/transactions";
+import {
+  formatEur,
+  monthFromParam,
+  monthParam,
+  monthSearch,
+  startOfMonth,
+} from "@/lib/transactions";
 import { PhoneBarTitle } from "@/components/phone-bar-action";
 import { SpendSheet } from "@/components/spending/spend-sheet";
 import { bankPurchase, type Purchase } from "@/lib/category-purchases";
@@ -124,6 +130,15 @@ async function fetchSorting(month: Date): Promise<boolean> {
 function SpendingPage() {
   const search = Route.useSearch();
   const [month, setMonth] = useState<Date>(() => monthFromParam(search.month));
+  // The month goes into the address (like Activity drops ?highlight), so Back from a purchase
+  // opened in Activity lands on this month again; the current month keeps a bare /spending.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const shown = url.searchParams.get("month") ?? monthParam(startOfMonth(new Date()));
+    if (shown === monthParam(month)) return;
+    url.searchParams.set("month", monthParam(month));
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [month]);
 
   const spendQuery = useQuery({
     queryKey: ["spend-by-category", formatISODate(month)],

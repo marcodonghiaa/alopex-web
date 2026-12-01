@@ -345,6 +345,20 @@ describe("Spending page breakdown", () => {
     expect(screen.queryByRole("button", { name: /Show change/ })).toBeNull();
   });
 
+  // Back from a purchase opened in Activity returns to the month you were on, not this one.
+  it("keeps the month in the address", async () => {
+    window.history.replaceState(null, "", "/spending#top");
+    renderPage();
+    await screen.findByText("No spending recorded for November 2026.");
+    expect(window.location.search).toBe(""); // the current month keeps a bare address
+    await userEvent.click(screen.getAllByRole("button", { name: "Previous month" })[0]!);
+    await screen.findByText("No spending recorded for October 2026.");
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/spending?month=2026-10#top",
+    );
+    window.history.replaceState(null, "", "/");
+  });
+
   it("offers the previous month when this one is empty", async () => {
     renderPage();
     await screen.findByText("No spending recorded for November 2026.");
