@@ -57,6 +57,8 @@ describe("CategoryRow", () => {
     expect(link).toHaveTextContent("Dine Out");
     expect(link).toHaveTextContent("58%");
     expect(link).toHaveTextContent("€801.96");
+    // Native feel S2: a pressed row lights up.
+    expect(link).toHaveClass("active:bg-accent");
   });
 
   it("links Uncategorized to rows without a category", () => {

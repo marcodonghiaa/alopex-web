@@ -26,7 +26,7 @@ export function CategoryRow({
       <Link
         to="/transactions"
         search={{ category: isNone ? UNCATEGORIZED : category, month: monthParam(month) }}
-        className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+        className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-accent/40 active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
       >
         <CategoryAvatar category={isNone ? null : category} />
         <span className="min-w-0 flex-1">

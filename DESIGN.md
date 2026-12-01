@@ -295,7 +295,7 @@ A 40px circle with the merchant's initial (15px 600, ink) on a 22% wash of the c
 The month as a 20px 600 heading, announced politely when it changes, with two 44px round Surface step buttons on the right. Next disables at the current month.
 
 ### Share Bar
-How a total splits: one 10px bar of lightness-ranked segments with 2px gaps, and a wrapped legend underneath (8px dot, label in ink, percent in muted figures). Exposed to assistive tech as one image with a text summary.
+How a total splits: one 8px bar of lightness-ranked segments with 1px gaps, and a wrapped legend underneath (8px dot, label in ink, percent in muted figures). Exposed to assistive tech as one image with a text summary.
 
 ### Charts
 The net worth chart is a single 2.5px Ink line over a fading Ink area, no grid, no y-axis, muted 11px date ticks. Scrubbing rewrites the headline figure and change line to the hovered day; leaving restores today. Chart entry animation is off. Every chart carries a text summary as its accessible name.

@@ -39,7 +39,7 @@ export function MonthSwitcher({
     pressed.current = null;
   });
   const step =
-    "flex size-11 items-center justify-center rounded-sm bg-card text-foreground transition-colors hover:bg-accent disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+    "flex size-11 items-center justify-center rounded-full bg-card text-foreground transition-colors hover:bg-accent active:bg-accent disabled:bg-transparent disabled:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>
       <span aria-live="polite" className="mr-auto text-xl font-semibold text-foreground">
