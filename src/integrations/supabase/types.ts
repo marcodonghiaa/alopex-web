@@ -143,6 +143,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      coinbase_unpriced: {
+        Row: {
+          amount: number;
+          asset_symbol: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          amount: number;
+          asset_symbol: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          amount?: number;
+          asset_symbol?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       crypto_holdings: {
         Row: {
           amount: number;

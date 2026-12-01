@@ -14,7 +14,7 @@ import {
   monthSearch,
   startOfMonth,
 } from "@/lib/transactions";
-import { fetchIncomeExpenses, incomeExpensesKey, netAfterSpending } from "@/lib/income-expenses";
+import { useMonthNet } from "@/lib/income-expenses";
 import { TONE_TEXT, toneOf } from "@/lib/tone";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { HeadlineFigure } from "@/components/headline-figure";
@@ -175,17 +175,14 @@ function IncomePage() {
     queryKey: ["income", formatISODate(month)],
     queryFn: () => fetchIncomeForMonth(month),
   });
-  const flowQuery = useQuery({
-    queryKey: incomeExpensesKey(formatISODate(month)),
-    queryFn: () => fetchIncomeExpenses(formatISODate(month)),
-  });
   const windowQuery = useIncomeWindow(month);
   const rulesQuery = useIncomeRules();
   const markKind = useMarkIncomeKind();
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // isPending only disables Mark after a re-render; a second click in the same frame gets through.
   const marking = useRef(false);
-  const net = netAfterSpending(flowQuery.data);
+  // Imported spending only (no income on record): no net line, it would read as a loss.
+  const { net } = useMonthNet(formatISODate(month));
   const rows = useMemo(() => incomeQuery.data ?? [], [incomeQuery.data]);
   const total = receivedEur(rows);
 

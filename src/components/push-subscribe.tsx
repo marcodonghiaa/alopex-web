@@ -37,6 +37,42 @@ function urlBase64ToUint8Array(base64: string) {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
+/** True when the browser's subscription was made with another VAPID key; unknown (null) is kept. */
+function madeWithOtherKey(sub: PushSubscription): boolean {
+  const key = sub.options?.applicationServerKey;
+  return (
+    !!key && new Uint8Array(key).join() !== urlBase64ToUint8Array(vapidPublicKey() ?? "").join()
+  );
+}
+
+/**
+ * Subscribes this browser with this copy's key and saves it for the signed-in user. A
+ * subscription made with an older VAPID key makes subscribe() throw, so it goes first, with its
+ * row (H233: no push can ever reach it, and the backend keeps rows the push service refuses with
+ * 403). Needs notification permission already granted.
+ */
+async function subscribeAndClaim(registration: ServiceWorkerRegistration) {
+  const old = await registration.pushManager.getSubscription();
+  if (old && madeWithOtherKey(old)) {
+    await supabase.from("push_subscriptions").delete().eq("endpoint", old.endpoint);
+    await old.unsubscribe();
+  }
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey() ?? ""),
+  });
+  // H018: the endpoint is unique per browser, so a plain insert failed when another
+  // account had subscribed here first. The RPC moves the endpoint to this user.
+  const json = subscription.toJSON();
+  // A subscription always has these; a missing one is refused by the function.
+  const { error } = await supabase.rpc("claim_push_subscription", {
+    p_endpoint: json.endpoint as string,
+    p_p256dh: json.keys?.["p256dh"] as string,
+    p_auth: json.keys?.["auth"] as string,
+  });
+  if (error) throw error;
+}
+
 /**
  * Sign-out (H018): drop this browser's subscription so the next account to sign in here
  * doesn't get the previous one's alerts. Runs while still signed in (RLS). Never throws.
@@ -82,7 +118,20 @@ export function PushSubscribeButton({ onSubscribed }: { onSubscribed?: () => voi
     if (!ok) return;
     navigator.serviceWorker.getRegistration().then(async (reg) => {
       const existing = await reg?.pushManager.getSubscription();
-      if (!existing) return;
+      if (!reg || !existing) return;
+      // H233: the server's keys changed since this browser subscribed, so nothing reaches it.
+      // Renew it quietly when notifications are already allowed; otherwise offer the button.
+      if (madeWithOtherKey(existing)) {
+        if (Notification.permission !== "granted") return;
+        try {
+          // subscribe() needs an active worker; the registration alone may not have one yet.
+          await subscribeAndClaim(await navigator.serviceWorker.ready);
+          setSubscribed(true);
+        } catch (err) {
+          console.error("Push renewal after a key change failed:", err);
+        }
+        return;
+      }
       // A subscribed browser doesn't prove the DB row exists -- the insert
       // in subscribe() can fail after pushManager.subscribe() succeeds.
       const { data: userData } = await supabase.auth.getUser();
@@ -113,27 +162,7 @@ export function PushSubscribeButton({ onSubscribed }: { onSubscribed?: () => voi
       // register() can resolve before the worker is actually active -- pushManager.subscribe
       // needs an active worker, so wait for the ready promise rather than the raw registration.
       const registration = await navigator.serviceWorker.ready;
-      const key = urlBase64ToUint8Array(vapidPublicKey() ?? "");
-      // A subscription made with an older VAPID key makes subscribe() throw, so drop it.
-      // Some browsers don't expose the key (null): leave those alone.
-      const old = await registration.pushManager.getSubscription();
-      const oldKey = old?.options.applicationServerKey;
-      if (oldKey && new Uint8Array(oldKey).join() !== key.join()) await old.unsubscribe();
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: key,
-      });
-
-      // H018: the endpoint is unique per browser, so a plain insert failed when another
-      // account had subscribed here first. The RPC moves the endpoint to this user.
-      const json = subscription.toJSON();
-      // A subscription always has these; a missing one is refused by the function.
-      const { error } = await supabase.rpc("claim_push_subscription", {
-        p_endpoint: json.endpoint as string,
-        p_p256dh: json.keys?.["p256dh"] as string,
-        p_auth: json.keys?.["auth"] as string,
-      });
-      if (error) throw error;
+      await subscribeAndClaim(registration);
 
       setSubscribed(true);
       onSubscribed?.();

@@ -38,3 +38,25 @@ describe("fetchIncomeExpenses", () => {
     await expect(fetchIncomeExpenses("2026-11-01")).rejects.toThrow("boom");
   });
 });
+
+// Batch-A follow-up: the imported-months read failing must not hide a real month's net.
+// fails_when=a failed imported-months read hides the net, or the net shows while it's still loading
+describe("useMonthNet", () => {
+  it("keeps the net when the imported months can't be read", async () => {
+    const { renderHook, waitFor } = await import("@testing-library/react");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const cashFlow = await import("@/lib/cash-flow");
+    vi.spyOn(cashFlow, "fetchImportedSpend").mockRejectedValue(new Error("offline"));
+    result.current = { data: { income_eur: 100, expenses_eur: 40 }, error: null };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { useMonthNet } = await import("./income-expenses");
+    const { result: hook } = renderHook(() => useMonthNet("2026-11-01"), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    expect(hook.current).toMatchObject({ isPending: true, net: null });
+    await waitFor(() => expect(hook.current.isPending).toBe(false));
+    expect(hook.current).toMatchObject({ net: 60, importedOnly: false });
+  });
+});
