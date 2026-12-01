@@ -936,6 +936,19 @@ describe("desktop sidebar toggle", () => {
     }
   });
 
+  // polish-4 #2: tablets (md+, touch) get the 44px minimum tap target; a mouse keeps the compact 32px.
+  it("gives Hide and Show a 44px tap target on touch screens", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(hideBtn().className).toContain("pointer-coarse:size-11");
+      fireEvent.click(hideBtn());
+      expect(showBtn().className).toContain("pointer-coarse:size-11");
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it("names the shortcut on the buttons", () => {
     rows.current = [];
     renderLayout();

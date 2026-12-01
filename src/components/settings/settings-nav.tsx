@@ -89,8 +89,8 @@ export const isSettingsPath = (pathname: string) =>
 const SIDEBAR_HOVER =
   "rounded-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
 export const SIDEBAR_LINK = `flex items-center gap-3 px-3 py-2 text-[0.9375rem] ${SIDEBAR_HOVER}`;
-/** The desktop sidebar's Hide and Show buttons: icon only, 32px. */
-export const SIDEBAR_TOGGLE = `flex size-8 items-center justify-center ${SIDEBAR_HOVER}`;
+/** The desktop sidebar's Hide and Show buttons: icon only, 32px; 44px on touch screens (tablets). */
+export const SIDEBAR_TOGGLE = `flex size-8 items-center justify-center pointer-coarse:size-11 ${SIDEBAR_HOVER}`;
 export const SIDEBAR_LINK_ACTIVE =
   "flex items-center gap-3 rounded-sm px-3 py-2 text-[0.9375rem] font-medium bg-sidebar-accent text-foreground";
 const SUB =
