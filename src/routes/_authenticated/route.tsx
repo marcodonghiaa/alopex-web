@@ -412,8 +412,9 @@ function AuthenticatedLayout() {
         id={SIDEBAR_ID}
         inert={sidebarHidden}
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none md:flex",
-          sidebarHidden && "invisible -translate-x-full",
+          "fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar transition-[translate] duration-200 ease-out motion-reduce:transition-none md:flex",
+          // Visible while it slides out, then hidden; coming back it's visible (and focusable) at once.
+          sidebarHidden && "invisible -translate-x-full transition-[translate,visibility]",
         )}
       >
         <div className="flex h-16 items-center gap-2.5 pr-3 pl-5">

@@ -921,6 +921,21 @@ describe("desktop sidebar toggle", () => {
     }
   });
 
+  // polish-4 #1: visibility only waits while sliding out. Coming back it must switch at once, else
+  // the browser can't focus Hide (still "hidden" at the start of the slide) and focus drops to the
+  // page. fails_when=Enter on Show leaves keyboard focus on <body>
+  it("makes the sidebar visible at once when shown, and only after the slide when hidden", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(aside().className).not.toMatch(/transition-\[[^\]]*visibility/);
+      fireEvent.click(hideBtn());
+      expect(aside().className).toMatch(/transition-\[[^\]]*visibility/);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it("names the shortcut on the buttons", () => {
     rows.current = [];
     renderLayout();
