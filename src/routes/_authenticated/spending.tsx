@@ -369,6 +369,7 @@ function RegretCard({ groups, month }: { groups: Array<RegretGroup>; month: Date
           total={openGroup.total}
           month={month}
           purchases={openGroup.purchases}
+          activityLabel={`All ${openGroup.category} in ${month.toLocaleDateString("en-GB", { month: "long" })}`}
         />
       )}
     </section>

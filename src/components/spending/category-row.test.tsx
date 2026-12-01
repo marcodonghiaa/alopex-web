@@ -221,6 +221,8 @@ describe("CategoryRow on a phone", () => {
     await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
     expect(screen.queryByText(/imported/)).toBeNull();
+    // The way to Activity stays when the list fails.
+    expect(screen.getByRole("link", { name: /Open in Activity/ })).toBeInTheDocument();
   });
 
   it("stays a link to Activity on a desktop", () => {

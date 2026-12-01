@@ -25,6 +25,7 @@ export function SpendSheet({
   month,
   purchases,
   error,
+  activityLabel = "Open in Activity",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,6 +37,9 @@ export function SpendSheet({
   /** Undefined while loading. */
   purchases: Array<Purchase> | undefined;
   error?: Error | null;
+  /** The last row, to Activity on the whole category and month. Name it when the sheet lists
+   *  only some of those (e.g. the ones not worth it). */
+  activityLabel?: string;
 }) {
   const phone = useIsMobile();
   const isNone = category === UNCATEGORIZED_LABEL;
@@ -111,18 +115,17 @@ export function SpendSheet({
                 </Link>
               </li>
             ))}
-            <li>
-              <Link
-                to="/transactions"
-                search={{ category: isNone ? UNCATEGORIZED : category, month: monthParam(month) }}
-                className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-sm text-primary transition-colors active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-              >
-                <span className="flex-1">Open in Activity</span>
-                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </Link>
-            </li>
           </ul>
         )}
+        {/* Also when the list fails: Activity is still a way to the purchases. */}
+        <Link
+          to="/transactions"
+          search={{ category: isNone ? UNCATEGORIZED : category, month: monthParam(month) }}
+          className="mt-3 flex min-h-11 items-center gap-3 rounded-lg bg-card px-4 py-2.5 text-sm text-primary transition-colors active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          <span className="flex-1">{activityLabel}</span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
       </SheetContent>
     </Sheet>
   );

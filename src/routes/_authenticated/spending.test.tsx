@@ -437,5 +437,11 @@ describe("Spending page 'not worth it' card", () => {
     expect(items.map((a) => a.textContent?.startsWith("Amazon"))).toEqual([false, true]);
     expect(items[0]).toHaveTextContent("—");
     expect(within(sheet).getByText("€42.00")).toBeInTheDocument();
+    // Activity can't show only the regretted ones: the way out names what it opens.
+    expect(within(sheet).queryByRole("link", { name: /Open in Activity/ })).toBeNull();
+    expect(within(sheet).getByRole("link", { name: /All Shopping in November/ })).toHaveAttribute(
+      "href",
+      "/transactions?category=Shopping&month=2026-11",
+    );
   });
 });
