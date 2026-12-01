@@ -16,6 +16,13 @@ describe("forgetBrowserData", () => {
     expect(hiddenPages()).toEqual([]);
   });
 
+  // fails_when=signing out brings the sidebar back: hiding it is this device's layout, like the language
+  it("keeps the sidebar hidden or shown", () => {
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    forgetBrowserData();
+    expect(localStorage.getItem("alopex.sidebarHidden")).toBe("1");
+  });
+
   it("leaves other sites' and the session's keys alone", () => {
     localStorage.setItem("sb-x-auth-token", "t");
     sessionStorage.setItem("mwv-demo", "1");

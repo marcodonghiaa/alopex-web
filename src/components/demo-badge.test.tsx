@@ -27,6 +27,16 @@ describe("DemoBadge", () => {
     expect(rest.className).not.toMatch(/(^|\s)hidden/);
   });
 
+  // The desktop sidebar header also holds the Hide sidebar button: "Demo" only there, else it wraps.
+  it("can be short everywhere, still read in full and named on hover", () => {
+    enterDemoMode();
+    render(<DemoBadge short />);
+    const badge = screen.getByRole("status");
+    expect(badge.textContent).toBe("Demo, fake data");
+    expect(screen.getByText(", fake data").className).toMatch(/(^|\s)sr-only/);
+    expect(badge).toHaveAttribute("title", "Demo, fake data");
+  });
+
   it("is inline, never fixed over the page", () => {
     enterDemoMode();
     render(<DemoBadge className="ml-auto" />);

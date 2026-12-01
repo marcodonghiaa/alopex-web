@@ -85,8 +85,12 @@ export const isSettingsPath = (pathname: string) =>
 
 // Desktop sidebar link (DESIGN.md "Navigation"): 18px line icon + label, 4px corners; hover and
 // active take the sidebar accent fill, active adds weight 500. Shared with the app sidebar.
-export const SIDEBAR_LINK =
-  "flex items-center gap-3 rounded-sm px-3 py-2 text-[0.9375rem] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
+// How a sidebar control looks at rest and on hover; links and the Hide/Show buttons share it.
+const SIDEBAR_HOVER =
+  "rounded-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
+export const SIDEBAR_LINK = `flex items-center gap-3 px-3 py-2 text-[0.9375rem] ${SIDEBAR_HOVER}`;
+/** The desktop sidebar's Hide and Show buttons: icon only, 32px; 44px on touch screens (tablets). */
+export const SIDEBAR_TOGGLE = `flex size-8 items-center justify-center pointer-coarse:size-11 ${SIDEBAR_HOVER}`;
 export const SIDEBAR_LINK_ACTIVE =
   "flex items-center gap-3 rounded-sm px-3 py-2 text-[0.9375rem] font-medium bg-sidebar-accent text-foreground";
 const SUB =
