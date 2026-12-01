@@ -145,17 +145,24 @@ function BreakdownSkeleton() {
   return (
     <div role="status" aria-label="Loading breakdown">
       <Skeleton className="mb-3 h-6 w-28" />
-      <div className="divide-y divide-hairline rounded-lg bg-card sm:p-6">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex min-h-16 items-center gap-3 px-4 py-2.5 sm:px-2">
-            <Skeleton className="size-10 shrink-0 rounded-full" />
-            <div className="flex-1 space-y-1.5">
-              <Skeleton className="h-3.5 w-24" />
-              <Skeleton className="h-3 w-12" />
+      <div className="flex flex-col items-center rounded-lg bg-card sm:flex-row sm:justify-center sm:gap-6 sm:p-4 lg:gap-10 lg:p-6">
+        <Skeleton className="hidden size-36 shrink-0 rounded-full sm:block lg:size-48" />
+        <div className="w-full min-w-0 flex-1 divide-y divide-hairline sm:max-w-md">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              data-skeleton-row
+              className="flex min-h-16 items-center gap-3 px-4 py-2.5 sm:px-2"
+            >
+              <Skeleton className="size-10 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="h-3 w-12" />
+              </div>
+              <Skeleton className="h-3.5 w-16" />
             </div>
-            <Skeleton className="h-3.5 w-16" />
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );

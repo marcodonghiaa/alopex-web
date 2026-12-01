@@ -395,6 +395,11 @@ describe("Net worth page: one reveal", () => {
     const { unmount } = renderPage();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByLabelText("Loading breakdown")).toBeTruthy();
+    // polish (UX P2-4): the placeholder has the loaded shape (5 rows, the donut from sm up), so
+    // the page doesn't jump. fails_when=the row count or the donut placeholder drifts
+    const skeleton = screen.getByLabelText("Loading breakdown");
+    expect(skeleton.querySelectorAll("[data-skeleton-row]")).toHaveLength(5);
+    expect(skeleton.querySelector(".sm\\:block.rounded-full")).not.toBeNull();
     expect(screen.queryByText("Breakdown")).toBeNull();
     expect(screen.queryByText(/€1,000/)).toBeNull();
     unmount();
