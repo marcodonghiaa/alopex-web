@@ -844,6 +844,8 @@ describe("app footer on a phone", () => {
       const { container } = renderLayout();
       const footer = container.querySelector("main > footer")!;
       expect(footer.classList.contains("max-md:hidden")).toBe(hidden);
+      // more-score M8: as wide as the settings column on desktop, else the app's.
+      expect(footer).toHaveClass(where === "/accounts" ? "max-w-5xl" : "max-w-2xl");
     } finally {
       path.current = "/";
     }

@@ -647,7 +647,9 @@ function AuthenticatedLayout() {
             them (the Settings list keeps it). */}
         <footer
           className={cn(
-            "mx-auto max-w-5xl px-4 pb-8 sm:px-8 md:pb-12",
+            "mx-auto px-4 pb-8 sm:px-8 md:pb-12",
+            // Settings pages are one narrower column: the footer lines up with it.
+            inSettings ? "max-w-2xl" : "max-w-5xl",
             inSettings && pathname !== "/settings" && "max-md:hidden",
           )}
         >
