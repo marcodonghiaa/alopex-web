@@ -33,6 +33,13 @@ export function CategoryRow({
   const isNone = category === UNCATEGORIZED_LABEL;
   const phone = useIsMobile();
   const [open, setOpen] = useState(false);
+  // Turned sideways past md, the row becomes the desktop link: close the sheet with it, so
+  // turning back doesn't pop it up again.
+  const [wasPhone, setWasPhone] = useState(phone);
+  if (phone !== wasPhone) {
+    setWasPhone(phone);
+    setOpen(false);
+  }
   const purchases = useQuery({
     // Under the key Activity's edits already refresh, so a changed row shows here too.
     queryKey: ["category-transactions", formatISODate(month), category],

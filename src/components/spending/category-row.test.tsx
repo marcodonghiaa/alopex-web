@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -299,5 +299,32 @@ describe("CategoryRow on a phone", () => {
     release();
     held = Promise.resolve();
     expect(await screen.findByText(/imported/)).toBeInTheDocument();
+  });
+
+  // A phone turned sideways passes md and gets the desktop row: the sheet closes, and turning
+  // back doesn't pop it up again.
+  it("closes the sheet when the screen widens past a phone's", async () => {
+    let phone = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return phone && query === "(max-width: 767px)";
+      },
+      media: query,
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    }));
+    const flip = (next: boolean) =>
+      act(() => {
+        phone = next;
+        listeners.forEach((l) => l());
+      });
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    await screen.findByRole("dialog");
+    flip(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    flip(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
