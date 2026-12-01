@@ -93,6 +93,13 @@ describe("isSidebarShortcut", () => {
     expect(isSidebarShortcut(key({ key: "b", metaKey: true, repeat: true }))).toBe(false);
   });
 
+  // polish-1 #5: fails_when=Ctrl+B does nothing on a Russian, Greek or other non-Latin layout
+  it("finds B by its key position on a non-Latin layout", () => {
+    expect(isSidebarShortcut(key({ key: "и", code: "KeyB", ctrlKey: true }))).toBe(true);
+    // A Latin layout where B sits elsewhere (e.g. Dvorak): the letter wins, not the position.
+    expect(isSidebarShortcut(key({ key: "x", code: "KeyB", ctrlKey: true }))).toBe(false);
+  });
+
   it("leaves Cmd/Ctrl+B to text fields (bold, editors)", () => {
     for (const tag of ["input", "textarea", "select"]) {
       const el = document.createElement(tag);

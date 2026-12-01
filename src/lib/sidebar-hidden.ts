@@ -46,15 +46,13 @@ export function useSidebarHidden(): boolean {
   return useSyncExternalStore(subscribe, isSidebarHidden, () => false);
 }
 
+// The letter B; on a non-Latin layout (Russian, Greek…) the key where B sits.
+const isB = (e: KeyboardEvent) =>
+  e.key.toLowerCase() === "b" || (e.code === "KeyB" && !/^[a-z]$/i.test(e.key));
+
 /** Cmd+B (Mac) or Ctrl+B, as in most editors, once per press. Not while typing: text fields keep it (bold). */
 export function isSidebarShortcut(e: KeyboardEvent): boolean {
-  if (
-    e.repeat ||
-    e.key.toLowerCase() !== "b" ||
-    !(e.metaKey || e.ctrlKey) ||
-    e.shiftKey ||
-    e.altKey
-  ) {
+  if (e.repeat || !isB(e) || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
     return false;
   }
   const t = e.target as HTMLElement | null;
