@@ -89,6 +89,7 @@ async function fetchRegretSpend(month: Date): Promise<Array<RegretGroup>> {
     )
     .eq("worth_it", "no")
     .eq("flow_type", "spend") // a refunded charge was money back, not a regret
+    .lt("personal_signed_amount_eur", 0) // one others owe all of cost me nothing
     .gte("booking_date", start)
     .lt("booking_date", end);
   if (error) throw error;

@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const worthItBounds: Array<[string, string]> = [];
+// "column<value" filters other than the month bounds, per v_transactions_eur read.
+const txLt: Array<string> = [];
 let failTable: string | null = null;
 // v_spend_by_category_monthly rows by month ("2026-10-01").
 let spendByMonth: Record<string, Array<{ category: string | null; spend_eur: number }>> = {};
@@ -19,7 +21,10 @@ vi.mock("@/integrations/supabase/client", () => ({
       for (const m of ["select", "order", "is"]) q[m] = () => q;
       q["eq"] = (c: string, v: string) => (c === "month" && (filters["month"] = v), q);
       q["gte"] = (_c: string, v: string) => ((filters["gte"] = v), q);
-      q["lt"] = (_c: string, v: string) => ((filters["lt"] = v), q);
+      q["lt"] = (c: string, v: string) => (
+        c === "booking_date" ? (filters["lt"] = v) : txLt.push(`${c}<${v}`),
+        q
+      );
       q["limit"] = () => ((filters["limit"] = "1"), q);
       q["then"] = (resolve: (v: unknown) => void) => {
         if (filters["limit"]) return resolve({ data: sortingRows, error: null });
@@ -381,6 +386,14 @@ describe("Spending page 'not worth it' card", () => {
   });
 
   // S10: a muted caption over the card, like the list sections, not an 18px bold title.
+  // A purchase others owe all of cost me nothing: it isn't a regret of mine (€0.00 rows).
+  it("asks only for purchases that cost me something", async () => {
+    txLt.length = 0;
+    renderPage();
+    await screen.findByRole("region", { name: "Not worth it" });
+    expect(txLt).toContain("personal_signed_amount_eur<0");
+  });
+
   it("captions the card with the total", async () => {
     renderPage();
     const card = await screen.findByRole("region", { name: "Not worth it" });
