@@ -17,7 +17,8 @@ interface SettingsSection {
   label: string;
   to: string;
   icon: LucideIcon;
-  hint: string;
+  /** The phone list's group, as in iOS Settings: what you check, how it looks, your account. */
+  group: 0 | 1 | 2;
   /** Sub-pages listed under it in the sidebar. */
   children?: Array<{ label: string; to: string; hash?: string }>;
   /** Needs a real account: the demo leaves it out. */
@@ -29,19 +30,19 @@ const SETTINGS_SECTIONS: Array<SettingsSection> = [
     label: "General",
     to: "/settings/overview",
     icon: Gauge,
-    hint: "Health, number and date format, notifications",
+    group: 0,
   },
   {
     label: "App",
     to: "/settings/app",
     icon: LayoutGrid,
-    hint: "Choose which pages the menu shows",
+    group: 1,
   },
   {
     label: "Personalization",
     to: "/settings/personalization",
     icon: Palette,
-    hint: "Categories and rules",
+    group: 1,
     children: [
       { label: "Categories", to: "/settings/personalization", hash: "categories" },
       { label: "Rules", to: "/rules" },
@@ -51,20 +52,20 @@ const SETTINGS_SECTIONS: Array<SettingsSection> = [
     label: "Import",
     to: "/settings/import",
     icon: FileUp,
-    hint: "Bank statements, past net worth and spending",
+    group: 1,
   },
   {
     label: "Security",
     to: "/settings/security",
     icon: ShieldCheck,
-    hint: "Password and two-step sign-in",
+    group: 2,
     account: true,
   },
   {
     label: "Account",
     to: "/settings/account",
     icon: UserRound,
-    hint: "Download your data, delete your account",
+    group: 2,
     account: true,
   },
 ];
@@ -148,29 +149,35 @@ export function SettingsSidebar({
   );
 }
 
-/** Phone: Settings opens on this list; each row is its own page. */
+/** Phone: Settings opens on this list, iOS Settings' shape: one-line rows in groups. */
 export function SettingsMenuList() {
+  const sections = settingsSections();
+  const groups = [0, 1, 2]
+    .map((g) => sections.filter((s) => s.group === g))
+    .filter((g) => g.length > 0);
   return (
-    <GroupedList>
-      {settingsSections().map((s) => (
-        <Link
-          key={s.to}
-          to={s.to}
-          className="flex min-h-11 items-center gap-3 px-4 py-3 text-foreground transition-colors hover:bg-accent active:bg-accent"
-        >
-          <s.icon className="size-5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[0.9375rem]">{s.label}</span>
-            <span className="block text-sm text-muted-foreground">{s.hint}</span>
-          </span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </Link>
+    <div className="space-y-5">
+      {groups.map((group) => (
+        <GroupedList key={group[0]!.to}>
+          {group.map((s) => (
+            <Link
+              key={s.to}
+              to={s.to}
+              className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-[0.9375rem] text-foreground transition-colors hover:bg-accent active:bg-accent"
+            >
+              <s.icon className="size-5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{s.label}</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </Link>
+          ))}
+        </GroupedList>
       ))}
-    </GroupedList>
+    </div>
   );
 }
 
-/** A settings page: the large title, then its sections (the phone top bar has Back). */
+/** A settings page: the large title, then its sections (the phone top bar has Back). One column
+ *  width for every section, so the desktop page doesn't jump between widths. */
 export function SettingsPageFrame({
   title,
   children,
@@ -179,7 +186,7 @@ export function SettingsPageFrame({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-8 md:py-12">
+    <div className="mx-auto max-w-2xl space-y-8 px-4 py-8 sm:px-8 md:space-y-10 md:py-12">
       <h1 className="ios-large-title">{title}</h1>
       {children}
     </div>

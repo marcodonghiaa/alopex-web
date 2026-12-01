@@ -11,7 +11,12 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/demo/mode", () => ({ isDemoMode: () => false }));
 
-import { SettingsPageFrame, SettingsSidebar, settingsTitle } from "./settings-nav";
+import {
+  SettingsMenuList,
+  SettingsPageFrame,
+  SettingsSidebar,
+  settingsTitle,
+} from "./settings-nav";
 
 // The real router, so active states (aria-current) are what users get.
 async function at(url: string, ui: React.ReactNode) {
@@ -24,6 +29,7 @@ async function at(url: string, ui: React.ReactNode) {
     "/settings/personalization",
     "/settings/security",
     "/settings/account",
+    "/settings/import",
     "/rules",
   ];
   const router = createRouter({
@@ -90,5 +96,31 @@ describe("settingsTitle", () => {
     render(<SettingsPageFrame title="App">x</SettingsPageFrame>);
     expect(screen.getByRole("heading", { name: "App" })).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+// more-score M2: the phone Settings list read like a help index: one group, rows two or three
+// lines tall. fails_when=a row carries a hint line, or all sections share one group
+describe("SettingsMenuList", () => {
+  it("lists one-line rows in iOS Settings groups", async () => {
+    await at("/settings", <SettingsMenuList />);
+    const groups = [...document.querySelectorAll(".rounded-lg")].map((g) =>
+      [...g.querySelectorAll("a")].map((a) => a.textContent),
+    );
+    expect(groups).toEqual([
+      ["General"],
+      ["App", "Personalization", "Import"],
+      ["Security", "Account"],
+    ]);
+    for (const a of screen.getAllByRole("link")) expect(a.querySelectorAll("span")).toHaveLength(1);
+  });
+});
+
+// more-score M8/M9: section widths jumped between 384, 576 and 960px on desktop; 40px gaps on a
+// phone left sub-pages sparse. fails_when=the frame drops its single column width or phone gap
+describe("SettingsPageFrame", () => {
+  it("gives every settings page one column width and a tighter gap on phones", () => {
+    const { container } = render(<SettingsPageFrame title="App">x</SettingsPageFrame>);
+    expect(container.firstElementChild).toHaveClass("max-w-2xl", "space-y-8", "md:space-y-10");
   });
 });
