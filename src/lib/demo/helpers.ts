@@ -15,6 +15,8 @@ export const DEMO_EXEMPT_TABLES = [
   // A demo visitor sets their own budgets: the page starts empty, like a new install.
   "category_budgets",
   "cd_holdings",
+  // Every demo coin has a price, so the Crypto page's "not priced" note stays away.
+  "coinbase_unpriced",
   // Filled when the visitor answers "Is this Giulia?" on Who owes you.
   "payer_links",
   "pending_bank_consents",

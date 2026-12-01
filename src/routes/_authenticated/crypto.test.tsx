@@ -16,6 +16,7 @@ const coin = (over: Record<string, unknown> = {}) => ({
 const rows = vi.hoisted(() => ({}) as Record<string, Array<Record<string, unknown>>>);
 beforeEach(() => {
   rows["v_crypto_latest"] = [coin()];
+  rows["coinbase_unpriced"] = [];
 });
 
 vi.mock("@/integrations/supabase/client", () => {
@@ -66,6 +67,33 @@ describe("Crypto page (audit)", () => {
     rows["v_crypto_latest"] = [coin({ source: "Coinbase" })];
     renderPage();
     expect(await screen.findByText("Coinbase syncs daily.")).toBeInTheDocument();
+  });
+
+  // H045: a Coinbase coin with no price was left out of the totals with only a server log line.
+  // fails_when=unpriced coins are not named, or the note shows when every coin is priced
+  it("names Coinbase coins that have no price, even with nothing else held", async () => {
+    const { unmount } = renderPage();
+    await screen.findByRole("table");
+    expect(screen.queryByText(/not priced/)).toBeNull();
+    unmount();
+    rows["v_crypto_latest"] = [];
+    rows["coinbase_unpriced"] = [
+      { asset_symbol: "ZZZ", amount: 12.5 },
+      { asset_symbol: "EUR", amount: 120.5 },
+    ];
+    renderPage();
+    const note = await screen.findByText(/2 Coinbase coins not priced/);
+    expect(note).toHaveTextContent(
+      "2 Coinbase coins not priced, so left out of your totals: 12.5 ZZZ, 120.5 EUR.",
+    );
+  });
+
+  it("says coin, not coins, for one", async () => {
+    rows["coinbase_unpriced"] = [{ asset_symbol: "ZZZ", amount: 1 }];
+    renderPage();
+    expect(
+      await screen.findByText("1 Coinbase coin not priced, so left out of your totals: 1 ZZZ."),
+    ).toBeInTheDocument();
   });
 
   // C4: the raw slug "demo-wallet" showed as a source.
