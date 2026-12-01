@@ -228,9 +228,10 @@ function NetWorthPage() {
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 md:py-12">
       {/* Titled like the Breakdown card (iOS view board). On a phone the top bar names the page,
           as on Portfolio; a scrubbed day is named once, on the range line under the figure. */}
-      <header className="mb-3 flex items-center justify-between gap-4 max-md:sr-only">
-        <h1 className="text-lg font-semibold text-foreground">Net worth</h1>
-        <div className="flex shrink-0 items-center gap-3">
+      <header className="mb-3 flex items-center justify-between gap-4 max-md:mb-0">
+        <h1 className="text-lg font-semibold text-foreground max-md:sr-only">Net worth</h1>
+        {/* Hidden (not just visually) on a phone: the range line has its own currency button. */}
+        <div className="flex shrink-0 items-center gap-3 max-md:hidden">
           {/* Phone: "+" in the top bar. Desktop: an Add button here, the same menu. */}
           <ActionMenu label="Add to net worth" title="Add" rows={ADD_ROWS} desktop="Add" />
           <SegmentedControl

@@ -270,7 +270,12 @@ describe("Net worth page: headline (iOS view board)", () => {
     expect(title.className).toContain("font-semibold");
     expect(title.className).toContain("text-foreground");
     // N1: on a phone the top bar already names the page (Portfolio does the same).
-    expect(title.closest("header")?.className).toContain("max-md:sr-only");
+    expect(title.className).toContain("max-md:sr-only");
+    // polish P2-1: the desktop currency pill is hidden on a phone, not just visually (it took
+    // keyboard focus there, beside the phone's own currency button).
+    expect(
+      screen.getByRole("radiogroup", { name: "Display currency" }).closest(".max-md\\:hidden"),
+    ).not.toBeNull();
   });
 
   it("offers WTD and no 2Y", async () => {
