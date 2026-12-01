@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { trendSummary } from "@/lib/chart-summary";
 import { supabase } from "@/integrations/supabase/client";
-import { WelcomeCard } from "@/components/import/welcome-card";
+import { WelcomeCard, useWelcomeChecklistShown } from "@/components/import/welcome-card";
 import { AllocationChart } from "@/components/allocation-chart";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { formatDay } from "@/lib/date";
@@ -219,6 +219,8 @@ function NetWorthPage() {
     reconstructedQuery.isSuccess &&
     latest == null &&
     chartData.length === 0;
+  // A new user's checklist already offers these steps: the empty state doesn't repeat them.
+  const checklistShown = useWelcomeChecklistShown(historyQuery.data?.length ?? 0);
   const rangeText =
     scrubbed && chartFirst
       ? `${formatDay(chartFirst.snapshot_date)} – ${formatDay(scrubbed.snapshot_date)}`
@@ -261,17 +263,21 @@ function NetWorthPage() {
           title="No balances yet"
           hint="Connect a bank or add your investments to see your net worth."
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Link to="/accounts" className={buttonVariants({ size: "sm" })}>
-                Connect a bank
-              </Link>
-              <Link
-                to="/portfolio"
-                className={buttonVariants({ size: "sm", variant: "secondary" })}
-              >
-                Add investments
-              </Link>
-            </div>
+            checklistShown ? undefined : (
+              <div className="flex flex-wrap justify-center gap-2">
+                {ADD_ROWS.slice(0, 2).map((r, k) =>
+                  r.to ? (
+                    <Link
+                      key={r.label}
+                      to={r.to}
+                      className={buttonVariants({ variant: k === 0 ? "primary" : "secondary" })}
+                    >
+                      {r.label}
+                    </Link>
+                  ) : null,
+                )}
+              </div>
+            )
           }
         />
       ) : (

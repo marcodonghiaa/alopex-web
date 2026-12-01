@@ -52,13 +52,32 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  Link: ({ children, to, hash }: { children: React.ReactNode; to?: string; hash?: string }) => (
-    <a href={hash ? `${to}#${hash}` : to}>{children}</a>
+  Link: ({
+    children,
+    to,
+    hash,
+    className,
+  }: {
+    children: React.ReactNode;
+    to?: string;
+    hash?: string;
+    className?: string;
+  }) => (
+    <a href={hash ? `${to}#${hash}` : to} className={className}>
+      {children}
+    </a>
   ),
 }));
 vi.mock("recharts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("recharts")>()),
   ResponsiveContainer: () => null,
+}));
+
+// The welcome checklist reads its own facts; here only whether it shows matters.
+let checklistShown = false;
+vi.mock("@/components/import/welcome-card", () => ({
+  WelcomeCard: () => null,
+  useWelcomeChecklistShown: () => checklistShown,
 }));
 
 import { Route } from "./index";
@@ -215,10 +234,24 @@ describe("Net worth page: empty", () => {
     expect(links.find((l) => l.textContent === "Connect a bank")?.getAttribute("href")).toBe(
       "/accounts",
     );
+    // polish (UX P2-2): 44px, like the other empty states' buttons.
+    expect(links.find((l) => l.textContent === "Connect a bank")?.className).toContain("min-h-11");
     expect(links.find((l) => l.textContent === "Add investments")?.getAttribute("href")).toBe(
       "/portfolio",
     );
     expect(screen.queryByText("No data to chart yet.")).toBeNull();
+    rowsFor = {};
+  });
+
+  // polish P2-2: a new user's welcome checklist above already offers the same steps, so the empty
+  // state doesn't repeat them. fails_when=the same buttons show twice on one screen
+  it("leaves the buttons to the welcome checklist while it shows", async () => {
+    rowsFor = { v_net_worth_daily: [] };
+    checklistShown = true;
+    renderPage();
+    expect(await screen.findByText("No balances yet")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect a bank" })).toBeNull();
+    checklistShown = false;
     rowsFor = {};
   });
 });
