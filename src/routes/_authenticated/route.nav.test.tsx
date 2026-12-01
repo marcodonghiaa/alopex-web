@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect, useState } from "react";
+import { PhoneBarTitle } from "@/components/phone-bar-action";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -19,6 +21,8 @@ const { rows, review, reviewCalls, reviewError, path, search } = vi.hoisted(() =
 // session is still stored afterwards.
 // The layout's navigate and the router's history Back, for the phone Back button.
 const nav = vi.hoisted(() => ({ navigate: vi.fn(), back: vi.fn() }));
+// What the page area shows (the real Outlet renders the route's page).
+const outlet = vi.hoisted(() => ({ current: null as unknown }));
 const signOutSteps = vi.hoisted(() => [] as string[]);
 const auth = vi.hoisted(() => ({
   args: [] as Array<unknown>,
@@ -62,7 +66,7 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
-  Outlet: () => null,
+  Outlet: () => outlet.current,
   redirect: vi.fn(),
   useNavigate: () => nav.navigate,
   useRouter: () => ({ history: { back: nav.back } }),
@@ -744,6 +748,59 @@ describe("phone top bar", () => {
       expect.objectContaining({ to: "/accounts", replace: true }),
     );
     spy.mockRestore();
+    path.current = "/";
+  });
+
+  // Audit A2: the large title rendered after the bar looked for it, so "Activity" showed twice.
+  // fails_when=the bar only looks for the large title once, when the path changes
+  it("finds a large title that renders late and hides its own title and hairline under it", async () => {
+    let report: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+    const observed: Array<Element> = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: typeof report) {
+          report = cb;
+        }
+        observe(el: Element) {
+          observed.push(el);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    function LateTitle() {
+      const [shown, setShown] = useState(false);
+      useEffect(() => {
+        const t = setTimeout(() => setShown(true), 0);
+        return () => clearTimeout(t);
+      }, []);
+      return shown ? <h1 className="ios-large-title">Accounts</h1> : null;
+    }
+    path.current = "/accounts";
+    outlet.current = <LateTitle />;
+    renderLayout();
+    await waitFor(() => expect(observed.at(-1)?.tagName).toBe("H1"));
+    const top = document.querySelector('[data-phone-bar="top"]')!;
+    const title = top.querySelector("span[aria-hidden]")!;
+    act(() => report([{ isIntersecting: true }]));
+    expect(title).toHaveClass("opacity-0");
+    expect(top).toHaveClass("border-transparent");
+    act(() => report([{ isIntersecting: false }]));
+    expect(title).not.toHaveClass("opacity-0");
+    expect(top).not.toHaveClass("border-transparent");
+    outlet.current = null;
+    path.current = "/";
+    vi.unstubAllGlobals();
+  });
+
+  // Audit A2: scrolled, the bar said only "Activity", so the month was lost.
+  it("shows a page's own bar title in place of its menu name", async () => {
+    path.current = "/transactions";
+    outlet.current = <PhoneBarTitle>Activity · Nov 2026</PhoneBarTitle>;
+    renderLayout();
+    expect(await bar().findByText("Activity · Nov 2026")).toBeTruthy();
+    outlet.current = null;
     path.current = "/";
   });
 });

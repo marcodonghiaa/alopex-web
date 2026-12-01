@@ -179,14 +179,18 @@ function PortfolioPage() {
       <InvestingSwitch current="/portfolio" />
       {/* Titled like Net Worth and the Breakdown card (iOS view board). On a phone the top bar and
           the switch above already name the page, and the range line shows a scrubbed day. */}
-      <header className="mb-3 text-lg max-md:sr-only">
-        <h1 className="inline font-semibold text-foreground">Portfolio</h1>
-        {scrubbed && (
-          <span className="text-[0.9375rem] text-muted-foreground">
-            {" "}
-            · {formatDay(scrubbed.snapshot_date)}
-          </span>
-        )}
+      <header className="mb-3 flex items-center justify-between gap-3 text-lg max-md:sr-only">
+        <div>
+          <h1 className="inline font-semibold text-foreground">Portfolio</h1>
+          {scrubbed && (
+            <span className="text-[0.9375rem] text-muted-foreground">
+              {" "}
+              · {formatDay(scrubbed.snapshot_date)}
+            </span>
+          )}
+        </div>
+        {/* Phone: its "+" goes to the top bar. Desktop: an Add button here, the same sheet. */}
+        <AddHoldingSheet kind="stock" perf={perf} />
       </header>
 
       {query.isError && (
@@ -388,7 +392,7 @@ function PortfolioPage() {
                             <DetailRow label="Price">
                               <span className="font-figure">{priceText(row)}</span>
                             </DetailRow>
-                            <DetailRow label="Return">
+                            <DetailRow label="Return since purchase">
                               <ReturnDetail
                                 perf={perf}
                                 holdingKey={row.isin}
@@ -434,14 +438,8 @@ function PortfolioPage() {
         </>
       )}
 
-      <AddHoldingSheet kind="stock" perf={perf} />
-
-      {/* On a phone, with something held, adding and importing live behind the top bar's "+". */}
-      {!query.isPending && (
-        <div className={holdings.length > 0 ? "max-md:hidden" : undefined}>
-          <TradesImport perf={perf} />
-        </div>
-      )}
+      {/* With something held, adding and importing live behind the "+" (phone) or Add (desktop). */}
+      {!query.isPending && holdings.length === 0 && <TradesImport perf={perf} />}
 
       {/* Under the holdings and the import that fills it: the holdings are the everyday task. */}
       {!query.isPending && (
@@ -466,9 +464,9 @@ function PortfolioPage() {
         )}
       />
 
-      {!query.isPending && (
-        <div className={holdings.length > 0 ? "mt-6 max-md:hidden" : "mt-6"}>
-          <AddHoldingPanel kind="stock" defaultOpen={holdings.length === 0} />
+      {!query.isPending && holdings.length === 0 && (
+        <div className="mt-6">
+          <AddHoldingPanel kind="stock" defaultOpen />
         </div>
       )}
     </div>

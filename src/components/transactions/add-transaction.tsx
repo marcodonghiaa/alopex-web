@@ -53,9 +53,25 @@ const field = fieldClass();
 
 // A transaction typed in by hand: for a bank that isn't linked, or cash. With no category,
 // the next sync picks one (your rules first, then the AI).
-export function AddTransaction({ today }: { today: string }) {
+// open/onOpenChange: opened from elsewhere too (the phone "+" sheet); the trigger is the desktop one.
+export function AddTransaction({
+  today,
+  open: shownFromOutside,
+  onOpenChange,
+  triggerClassName,
+}: {
+  today: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  triggerClassName?: string;
+}) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shownFromOutside ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const categories = useCategories().list;
   const [direction, setDirection] = useState<Direction>("DBIT");
   const [amount, setAmount] = useState("");
@@ -117,7 +133,7 @@ export function AddTransaction({ today }: { today: string }) {
     >
       <DialogTrigger
         aria-label="Add transaction"
-        className={cn(buttonVariants({ size: "icon" }), "[&_svg]:size-5")}
+        className={cn(buttonVariants({ size: "icon" }), "[&_svg]:size-5", triggerClassName)}
       >
         <Plus className="size-5" />
       </DialogTrigger>

@@ -37,3 +37,11 @@ export function parseQuantity(input: string): number | null {
 
 // Coinbase amounts are overwritten by the sync, so only coins entered by hand can be edited.
 export const isEditableCryptoSource = (source: string | null): boolean => source !== "Coinbase";
+
+/** Where a coin is held, in words: "Manual" is one you added, and a slug like "demo-wallet" reads
+ * "Demo wallet". Names that are already words (Coinbase, Ledger) stay as they are. */
+export function sourceLabel(source: string): string {
+  if (source.toLowerCase() === "manual") return "Added by you";
+  const words = source.replace(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

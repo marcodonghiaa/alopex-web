@@ -111,7 +111,8 @@ describe("ReturnText", () => {
   it("asks for purchases, or shows a dash with no key or while loading", () => {
     const none = perf([{ row: row("A"), measured: { state: "no_trades" } }]);
     const { unmount } = renderWith(<ReturnText perf={none} holdingKey="A" />);
-    expect(screen.getByText("Add purchases")).toBeInTheDocument();
+    // Crypto audit C5: muted, not ink, so it doesn't read as a figure.
+    expect(screen.getByText("Add purchases")).toHaveClass("text-muted-foreground");
     unmount();
     const { unmount: u2 } = renderWith(<ReturnText perf={none} holdingKey={null} />);
     expect(screen.getByText("—")).toBeInTheDocument();
@@ -357,6 +358,22 @@ describe("TradesButton", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Trades for Holding" })).toHaveClass("size-11");
+  });
+
+  // Crypto audit C9: with no Trades icon the edit icon slid left, out of line with the rows above.
+  // fails_when=an icon-only TradesButton with nothing to open renders nothing
+  it("as an icon with nothing to open, keeps an empty slot the icon's size", () => {
+    const { container } = renderWith(
+      <TradesButton
+        perf={perf([{ row: row("K"), measured: { state: "no_trades" } }])}
+        holdingKey="K"
+        name="Holding"
+        quantity={10}
+        iconOnly
+      />,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(container.querySelector('span[aria-hidden="true"].size-11')).not.toBeNull();
   });
 
   it("opens the trades once the return toggles instead", async () => {

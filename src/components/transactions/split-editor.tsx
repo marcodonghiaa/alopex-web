@@ -13,6 +13,7 @@ import { evenShare, joinNames, parseNames } from "@/lib/splits";
 import { parseOwed } from "@/lib/account-types";
 import { ambiguousNumberHint, numberFormat } from "@/lib/locale";
 import { cleanMerchantName } from "@/lib/merchant-name";
+import { SheetValue } from "./sheet-value";
 
 const QUICK_SPLITS = [2, 3, 4];
 
@@ -95,21 +96,16 @@ export function SplitEditor({
           disabled={saving}
           className="-m-2 inline-flex min-h-11 cursor-pointer items-center p-2 disabled:opacity-60"
         >
-          {split ? (
-            <span className="inline-flex min-w-24 justify-center rounded-sm border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20">
-              {/* Money in can't be owed to me: only part of it is mine. */}
-              Split · {tx.credit_debit_indicator === "CRDT" ? "not mine" : "owed"}{" "}
-              {formatMoney(owed, tx.currency ?? "EUR")}
-            </span>
-          ) : (
-            <span className="inline-flex min-w-24 justify-center rounded-sm border border-dashed px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
-              Split…
-            </span>
-          )}
+          <SheetValue>
+            {split
+              ? // Money in can't be owed to me: only part of it is mine.
+                `${tx.credit_debit_indicator === "CRDT" ? "Not mine" : "Owed"} ${formatMoney(owed, tx.currency ?? "EUR")}`
+              : "Add"}
+          </SheetValue>
         </button>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align="end"
         className="w-72 space-y-2.5 p-3"
         // Escape while typing a new name cancels the name, not the whole popover.
         onEscapeKeyDown={(e) => {

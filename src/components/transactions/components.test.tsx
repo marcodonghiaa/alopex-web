@@ -302,8 +302,8 @@ describe("SplitEditor", () => {
         saving={false}
       />,
     );
-    expect(screen.getByText(/Split · not mine €20\.00/)).toBeInTheDocument();
-    expect(screen.queryByText(/owed/)).toBeNull();
+    expect(screen.getByText(/Not mine €20\.00/)).toBeInTheDocument();
+    expect(screen.queryByText(/owed/i)).toBeNull();
   });
 
   it("saves a partial share with the person who owes the rest", async () => {
@@ -489,7 +489,7 @@ describe("SplitEditor", () => {
         saving={false}
       />,
     );
-    expect(screen.getByRole("button", { name: /Split Amazon/ })).toHaveTextContent("owed €12.00");
+    expect(screen.getByRole("button", { name: /Split Amazon/ })).toHaveTextContent("Owed €12.00");
     await open();
     expect(await screen.findByRole("button", { name: "Anna" })).toHaveAttribute(
       "aria-pressed",

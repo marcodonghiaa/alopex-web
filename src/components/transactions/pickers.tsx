@@ -6,6 +6,7 @@ import { useCategories } from "@/lib/use-categories";
 import type { TransactionRow } from "@/lib/transactions";
 import { CategoryAvatar } from "@/components/category-avatar";
 import { cleanMerchantName } from "@/lib/merchant-name";
+import { SheetValue } from "./sheet-value";
 
 // A save in flight: a small spinner inside the chip, so a dimmed chip reads as "saving".
 const SavingSpinner = () => (
@@ -22,7 +23,8 @@ export function CategoryPicker({
   onSelect: (category: string) => void;
   saving: boolean;
   // "icon": the row's round category icon is the trigger (desktop table rows).
-  variant?: "pill" | "icon";
+  // "value": the sheet's list style (colour dot, name, chevron).
+  variant?: "pill" | "icon" | "value";
 }) {
   const [open, setOpen] = useState(false);
 
@@ -48,6 +50,21 @@ export function CategoryPicker({
                 </span>
               )}
             </span>
+          ) : variant === "value" ? (
+            <SheetValue saving={saving}>
+              {tx.category ? (
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="inline-block size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: categoryColor(tx.category) }}
+                  />
+                  {tx.category}
+                </span>
+              ) : (
+                "Uncategorized"
+              )}
+            </SheetValue>
           ) : tx.category ? (
             <span
               className="inline-flex min-w-24 items-center justify-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors"
@@ -166,19 +183,10 @@ export function TypePicker({
           aria-busy={saving || undefined}
           className="-m-2 inline-flex min-h-11 cursor-pointer items-center p-2 aria-disabled:cursor-default aria-disabled:opacity-60"
         >
-          {tx.transaction_type ? (
-            <span className="inline-flex min-w-24 items-center justify-center gap-1.5 rounded-sm border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
-              {tx.transaction_type}
-              {saving && <SavingSpinner />}
-            </span>
-          ) : (
-            <span className="inline-flex min-w-24 items-center justify-center gap-1.5 rounded-sm border border-dashed px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
-              —{saving && <SavingSpinner />}
-            </span>
-          )}
+          <SheetValue saving={saving}>{tx.transaction_type ?? "—"}</SheetValue>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-48 p-1">
+      <PopoverContent align="end" className="w-48 p-1">
         <div className="max-h-72 overflow-y-auto">
           {TRANSACTION_TYPES.map((t) => (
             <button

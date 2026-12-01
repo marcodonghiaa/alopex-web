@@ -1,6 +1,6 @@
 import { TradesDialog, hasMissingPrice } from "@/components/holdings/trades-dialog";
 import { useSyncExternalStore } from "react";
-import { ListOrdered, TriangleAlert } from "lucide-react";
+import { ListOrdered, Plus, TriangleAlert } from "lucide-react";
 import { ImportTrades } from "@/components/holdings/import-trades";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
@@ -49,7 +49,15 @@ function returnLabel(perf: Performance, holdingKey: string) {
   const measured = perf.measuredByKey.get(holdingKey);
   const trades = perf.tradesByKey.get(holdingKey) ?? [];
   if (measured?.state === "dust") return dash;
-  if (trades.length === 0) return <span className="text-xs text-primary">Add purchases</span>;
+  // An action, not a figure: muted with a "+", so it doesn't read as the row's return.
+  if (trades.length === 0) {
+    return (
+      <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
+        <Plus aria-hidden className="size-3" />
+        Add purchases
+      </span>
+    );
+  }
   if (measured?.state === "ok" && hasMissingPrice(trades)) {
     // The €0 buy makes the return look better than it is: say so under it, so the cell stays narrow.
     return (
@@ -162,7 +170,10 @@ export function TradesButton({
   quantity,
   iconOnly = false,
 }: Measurable & { iconOnly?: boolean }) {
-  if (holdingKey == null || !cleanReturn(perf, holdingKey)) return null;
+  if (holdingKey == null || !cleanReturn(perf, holdingKey)) {
+    // Desktop: an empty slot the icon's size, so the edit icons beside it line up row to row.
+    return iconOnly ? <span aria-hidden className="inline-block size-11 shrink-0" /> : null;
+  }
   return (
     <TradesDialog
       kind={perf.kind}

@@ -101,6 +101,20 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useSearch: () => searchParams,
   useNavigate: () => navigate,
+  Link: ({
+    children,
+    to,
+    search,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    to: string;
+    search?: Record<string, string>;
+  }) => (
+    <a href={`${to}${search?.["month"] ? `?month=${search["month"]}` : ""}`} {...rest}>
+      {children}
+    </a>
+  ),
 }));
 
 import { Route } from "./transactions";
@@ -388,11 +402,21 @@ describe("Activity page", () => {
     expect(screen.getByText("€1,382.34")).toBeInTheDocument();
   });
 
+  // Audit A8: "In" sat over a list with no income in it; it now opens the month on Income.
+  // fails_when=In stops linking to that month's Income page, or the list's own Out stops leading
+  it("leads with Out and links In to the month's Income page", async () => {
+    tableData = { v_income_vs_expenses_monthly: { income_eur: 2450, expenses_eur: 1382.34 } };
+    renderPage();
+    const link = (await screen.findByText("€2,450.00")).closest("a");
+    expect(link?.getAttribute("href")).toMatch(/^\/income\?month=\d{4}-\d{2}$/);
+    expect(link?.parentElement?.textContent).toMatch(/^Out €1,382\.34 · In €2,450\.00/);
+  });
+
   it("leaves the in/out line empty when the month has no figures", async () => {
     tableData = { v_income_vs_expenses_monthly: null };
     renderPage();
     await screen.findAllByText(/No transactions for/);
-    expect(screen.queryByText(/^In /)).toBeNull();
+    expect(screen.queryByText(/^Out /)).toBeNull();
   });
 
   it("titles the phone page Activity, like its tab, and the desktop page Transactions", () => {
@@ -840,16 +864,17 @@ describe("Paid for others", () => {
   });
 
   // Polish 4 #4: both toggles under the list were 36px, under the 44px tap minimum.
-  // fails_when=either toggle loses its 44px minimum height
-  it("gives the toggles under the list a 44px tap height", async () => {
+  // Audit A7: they are now list rows (48px) in one grouped list, not two loose buttons.
+  // fails_when=either toggle drops under 44px or leaves the shared list
+  it("shows what the list leaves out as 48px rows in one grouped list", async () => {
     tableData = { v_transactions_eur: [row("1"), row("2", { personal_amount: 0 })] };
     renderPage();
-    expect(await screen.findByRole("button", { name: /^Show 1 .*paid for others$/ })).toHaveClass(
-      "min-h-11",
-    );
-    expect(await screen.findByRole("button", { name: /^Show \d+ transfers?$/ })).toHaveClass(
-      "min-h-11",
-    );
+    const others = await screen.findByRole("button", { name: /^Show 1 .*paid for others$/ });
+    const transfers = await screen.findByRole("button", { name: /^Show \d+ transfers?$/ });
+    expect(others).toHaveClass("min-h-12");
+    expect(transfers).toHaveClass("min-h-12");
+    expect(others.parentElement).toBe(transfers.parentElement);
+    expect(others).toHaveTextContent("Paid for others1");
   });
 
   // Polish 4 #3: on desktop the rows open above the toggle, so the next Tab went past them.

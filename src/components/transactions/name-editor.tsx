@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/field";
 import { useId, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/segmented-control";
+import { SheetValue } from "./sheet-value";
 
 type Scope = "all" | "one";
 
@@ -14,11 +15,14 @@ export function NameEditor({
   onSave,
   saving,
   scoped = false,
+  asValue = false,
 }: {
   name: string | null;
   onSave: (name: string | null, onlyThis: boolean) => void;
   saving: boolean;
   scoped?: boolean;
+  /** The sheet's list style (muted value and chevron) instead of the row's bold title. */
+  asValue?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState(name ?? "");
@@ -48,12 +52,16 @@ export function NameEditor({
           type="button"
           aria-label={`Rename ${name ?? "transaction"}`}
           disabled={saving}
-          className="-my-3 max-w-full cursor-pointer truncate py-3 text-left font-medium text-foreground decoration-dotted underline-offset-4 hover:underline disabled:opacity-60"
+          className={
+            asValue
+              ? "-my-3 flex min-h-11 max-w-full min-w-0 cursor-pointer items-center py-3 text-left disabled:opacity-60"
+              : "-my-3 max-w-full cursor-pointer truncate py-3 text-left font-medium text-foreground decoration-dotted underline-offset-4 hover:underline disabled:opacity-60"
+          }
         >
-          {name ?? "—"}
+          {asValue ? <SheetValue>{name ?? "—"}</SheetValue> : (name ?? "—")}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 space-y-4 p-3">
+      <PopoverContent align={asValue ? "end" : "start"} className="w-64 space-y-4 p-3">
         <div>
           <label htmlFor={nameId} className="mb-1 block text-xs font-medium text-muted-foreground">
             Name

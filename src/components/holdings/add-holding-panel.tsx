@@ -35,7 +35,7 @@ const COPY: Record<
   },
   crypto: {
     title: "Add a coin",
-    placeholder: "Name or symbol, e.g. Bitcoin or ETH",
+    placeholder: "Bitcoin or ETH",
     nothingFound: "Nothing found. Try the full name or the ticker.",
     quantity: "Amount",
   },
@@ -254,23 +254,39 @@ export function AddHoldingPanel({
             <label className="sr-only" htmlFor={`${kind}-search`}>
               Search
             </label>
-            <Input
-              id={`${kind}-search`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={copy.placeholder}
-              maxLength={50}
-              autoComplete="off"
-              className="flex-1"
-            />
-            <Button type="submit" disabled={search.isPending || !query.trim()}>
-              {search.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Search className="size-4" />
+            {/* In the sheet, a search field like iOS: the icon inside, results as you type, and the
+                keyboard's Search key; a grey button beside it only looked switched off. */}
+            <div className="relative flex-1">
+              {bare && (
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">
+                  {search.isPending ? (
+                    <Loader2 aria-hidden className="size-4 animate-spin" />
+                  ) : (
+                    <Search aria-hidden className="size-4" />
+                  )}
+                </span>
               )}
-              Search
-            </Button>
+              <Input
+                id={`${kind}-search`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={copy.placeholder}
+                maxLength={50}
+                autoComplete="off"
+                enterKeyHint="search"
+                className={bare ? "pl-9" : undefined}
+              />
+            </div>
+            {!bare && (
+              <Button type="submit" disabled={search.isPending || !query.trim()}>
+                {search.isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Search className="size-4" />
+                )}
+                Search
+              </Button>
+            )}
           </form>
 
           <div ref={resultsRef} />

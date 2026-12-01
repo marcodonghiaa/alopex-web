@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { currentValueEur, isEditableCryptoSource, parseQuantity, priceEur } from "./holdings";
+import {
+  currentValueEur,
+  isEditableCryptoSource,
+  parseQuantity,
+  priceEur,
+  sourceLabel,
+} from "./holdings";
 
 describe("currentValueEur", () => {
   it("is the snapshot value when the quantity has not changed", () => {
@@ -58,5 +64,22 @@ describe("isEditableCryptoSource", () => {
     expect(isEditableCryptoSource("Manual")).toBe(true);
     expect(isEditableCryptoSource("Ledger")).toBe(true);
     expect(isEditableCryptoSource("Coinbase")).toBe(false);
+  });
+});
+
+// Crypto audit C4: the coin sheet showed the raw slug "demo-wallet".
+// fails_when=a source slug or "Manual" is shown as stored
+describe("sourceLabel", () => {
+  it("turns a slug into words", () => {
+    expect(sourceLabel("demo-wallet")).toBe("Demo wallet");
+    expect(sourceLabel("cold_storage")).toBe("Cold storage");
+  });
+  it("names coins you added yourself", () => {
+    expect(sourceLabel("Manual")).toBe("Added by you");
+    expect(sourceLabel("manual")).toBe("Added by you");
+  });
+  it("leaves names that are already words", () => {
+    expect(sourceLabel("Coinbase")).toBe("Coinbase");
+    expect(sourceLabel("Ledger")).toBe("Ledger");
   });
 });

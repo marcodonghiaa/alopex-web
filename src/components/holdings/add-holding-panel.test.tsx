@@ -29,6 +29,21 @@ describe("AddHoldingPanel", () => {
     expect(screen.getByLabelText("Search")).toHaveAttribute("placeholder", "Name, ticker or ISIN");
   });
 
+  // Crypto audit C7: in the add sheet the coin hint was cut off, and the grey Search button beside
+  // the field looked switched off.
+  // fails_when=the sheet's field keeps a Search button, or the coin hint is long again
+  it("in the sheet, is a search field: short hint, no button, the keyboard's Search key", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AddHoldingPanel kind="crypto" bare />
+      </QueryClientProvider>,
+    );
+    const field = screen.getByLabelText("Search");
+    expect(field).toHaveAttribute("placeholder", "Bitcoin or ETH");
+    expect(field).toHaveAttribute("enterkeyhint", "search");
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+  });
+
   it("left-open #1 says why an unclear amount like 1,250 is refused", async () => {
     invoke.mockResolvedValue({
       data: { results: [{ id: "btc", symbol: "BTC", name: "Bitcoin", detail: "" }] },

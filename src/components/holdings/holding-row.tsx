@@ -65,12 +65,8 @@ export function HoldingRow({
               <p className="truncate text-sm text-muted-foreground">{amount}</p>
             </div>
           </SheetHeader>
-          <p className="mb-4">
-            <span className="block font-figure text-3xl font-semibold text-foreground">
-              {value}
-            </span>
-            <span className="block text-[0.9375rem]">{returnText}</span>
-          </p>
+          {/* The return is the Return line below; repeating it here said the same number twice. */}
+          <p className="mb-4 font-figure text-3xl font-semibold text-foreground">{value}</p>
           <dl className="divide-y divide-hairline rounded-lg bg-card px-4 text-sm">{children}</dl>
         </SheetContent>
       </Sheet>

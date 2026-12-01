@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FilterSheet, type FilterSheetProps } from "./filter-sheet";
+import { DayInput, FilterSheet, type FilterSheetProps } from "./filter-sheet";
 
 const props = (over: Partial<FilterSheetProps> = {}): FilterSheetProps => ({
   category: "all",
@@ -116,5 +116,25 @@ describe("FilterSheet Clear focus", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Show 12 transactions" })).toHaveFocus();
+  });
+});
+
+// Audit A10: the Day filter showed the browser's raw mm/dd/yyyy.
+// fails_when=the field shows no "Any day" or the browser's format instead of the app's
+describe("DayInput", () => {
+  it("says Any day, then the picked day in the app's format, and reports a pick", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <DayInput aria-label="Filter by day" value="" onChange={onChange} />,
+    );
+    expect(screen.getByText("Any day")).toBeInTheDocument();
+    const input = screen.getByLabelText("Filter by day");
+    expect(input).toHaveAttribute("type", "date");
+    expect(input).toHaveClass("opacity-0");
+    fireEvent.change(input, { target: { value: "2020-03-09" } });
+    expect(onChange).toHaveBeenCalledWith("2020-03-09");
+    rerender(<DayInput aria-label="Filter by day" value="2020-03-09" onChange={onChange} />);
+    expect(screen.queryByText("Any day")).toBeNull();
+    expect(screen.getByText(/9 Mar|Mar 9/)).toBeInTheDocument();
   });
 });
