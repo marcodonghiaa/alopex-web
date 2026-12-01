@@ -824,6 +824,8 @@ describe("desktop sidebar toggle", () => {
       // Out of reach for Tab and screen readers while slid away; the page takes the room.
       expect(aside()).toHaveAttribute("inert");
       expect(aside().className).toContain("-translate-x-full");
+      // polish-1 #9: and invisible once slid away, so no edge of it shows.
+      expect(aside().className).toMatch(/(^| )invisible( |$)/);
       expect(main().className).not.toContain("md:pl-64");
       // polish-1 #3: a gutter for the Show button, else it covers the page's heading.
       expect(main().className).toContain("md:pl-14");
