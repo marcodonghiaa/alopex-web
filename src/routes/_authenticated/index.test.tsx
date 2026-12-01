@@ -267,7 +267,12 @@ describe("Net worth page: currency on a phone", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Display currency: EUR" }));
     const sheet = await screen.findByRole("dialog", { name: "Display currency" });
-    await userEvent.click(within(sheet).getByRole("button", { name: "USD" }));
+    // polish P2-7: one choice of three, so radios (not toggles), the current one checked.
+    expect(within(sheet).getByRole("radio", { name: "EUR" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await userEvent.click(within(sheet).getByRole("radio", { name: "USD" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("1 USD = 0.9024 EUR · ECB")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Display currency: USD" })).toBeInTheDocument();

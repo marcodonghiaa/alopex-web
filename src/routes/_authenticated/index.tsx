@@ -116,12 +116,13 @@ function CurrencyPicker({ value, onChange }: { value: Currency; onChange: (c: Cu
           <SheetHeader className="mb-4 text-left">
             <SheetTitle className="text-xl">Display currency</SheetTitle>
           </SheetHeader>
-          <GroupedList>
+          <GroupedList role="radiogroup" aria-label="Display currency">
             {CURRENCIES.map((c) => (
               <button
                 key={c}
                 type="button"
-                aria-pressed={c === value}
+                role="radio"
+                aria-checked={c === value}
                 onClick={() => {
                   onChange(c);
                   setOpen(false);
