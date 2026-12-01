@@ -46,9 +46,15 @@ export function useSidebarHidden(): boolean {
   return useSyncExternalStore(subscribe, isSidebarHidden, () => false);
 }
 
-/** Cmd+B (Mac) or Ctrl+B, as in most editors. Not while typing: text fields keep it (bold). */
+/** Cmd+B (Mac) or Ctrl+B, as in most editors, once per press. Not while typing: text fields keep it (bold). */
 export function isSidebarShortcut(e: KeyboardEvent): boolean {
-  if (e.key.toLowerCase() !== "b" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
+  if (
+    e.repeat ||
+    e.key.toLowerCase() !== "b" ||
+    !(e.metaKey || e.ctrlKey) ||
+    e.shiftKey ||
+    e.altKey
+  ) {
     return false;
   }
   const t = e.target as HTMLElement | null;

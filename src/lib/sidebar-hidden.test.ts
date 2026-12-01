@@ -70,6 +70,7 @@ describe("sidebar hidden store", () => {
 
 // polish-1 #2: the shortcut is a pure check, testable without rendering the whole layout.
 describe("isSidebarShortcut", () => {
+  afterEach(() => vi.unstubAllGlobals());
   const key = (init: KeyboardEventInit, target?: Element) => {
     const e = new KeyboardEvent("keydown", { bubbles: true, ...init });
     if (target) Object.defineProperty(e, "target", { value: target });
@@ -85,6 +86,11 @@ describe("isSidebarShortcut", () => {
     expect(isSidebarShortcut(key({ key: "b" }))).toBe(false);
     expect(isSidebarShortcut(key({ key: "b", metaKey: true, shiftKey: true }))).toBe(false);
     expect(isSidebarShortcut(key({ key: "b", ctrlKey: true, altKey: true }))).toBe(false);
+  });
+
+  // polish-1 #4: fails_when=holding the keys flips the sidebar again and again
+  it("ignores the key repeating while held", () => {
+    expect(isSidebarShortcut(key({ key: "b", metaKey: true, repeat: true }))).toBe(false);
   });
 
   it("leaves Cmd/Ctrl+B to text fields (bold, editors)", () => {
