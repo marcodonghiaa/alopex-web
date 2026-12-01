@@ -200,6 +200,10 @@ describe("AllocationChart", () => {
     const title = screen.getByRole("heading", { name: "Breakdown" });
     expect(title.closest(".bg-card")).toBeNull();
     expect(screen.getByRole("list").className).toContain("sm:max-w-md");
+    // polish (UX P2-3): at 768px the donut + list overflowed the card; the list may shrink and
+    // the donut is smaller until lg. fails_when=the list can't shrink below its content
+    expect(screen.getByRole("list").className).toContain("min-w-0");
+    expect(screen.getByRole("img").className).toContain("lg:size-48");
   });
 
   it("leaves the unallocated row unlinked", () => {

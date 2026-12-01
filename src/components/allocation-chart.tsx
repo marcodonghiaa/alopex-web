@@ -261,11 +261,11 @@ export function AllocationChart({
 
       <div
         inert={before}
-        className={`flex flex-col items-center overflow-hidden rounded-lg bg-card sm:flex-row sm:justify-center sm:gap-10 sm:p-6 ${before ? "opacity-30" : ""}`}
+        className={`flex flex-col items-center overflow-hidden rounded-lg bg-card sm:flex-row sm:justify-center sm:gap-6 sm:p-4 lg:gap-10 lg:p-6 ${before ? "opacity-30" : ""}`}
       >
         {/* Phones drop the donut: the rows carry each share, and the colours alone say nothing. */}
         <div
-          className="hidden size-48 shrink-0 sm:block"
+          className="hidden size-36 shrink-0 sm:block lg:size-48"
           role="img"
           aria-label={shareSummary(
             "Breakdown",
@@ -295,7 +295,7 @@ export function AllocationChart({
         </div>
 
         {/* Capped beside the donut so each label and its value stay a pair on a wide screen. */}
-        <ul className="w-full flex-1 divide-y divide-hairline sm:max-w-md">
+        <ul className="w-full min-w-0 flex-1 divide-y divide-hairline sm:max-w-md">
           {lines.map((line) => (
             <Row key={line.key} line={line} money={money} rangeLabel={rangeLabel} wide={wide} />
           ))}
