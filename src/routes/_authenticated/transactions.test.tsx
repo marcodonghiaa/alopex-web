@@ -619,6 +619,18 @@ describe("Activity deep link", () => {
     }
   });
 
+  it("labels a row the sync just added 'Sorting…', an older one 'Uncategorized'", async () => {
+    tableData = {
+      v_transactions_eur: [
+        row("1", { category: null, created_at: new Date().toISOString() }),
+        row("2", { category: null, created_at: "2020-01-01T00:00:00Z" }),
+      ],
+    };
+    renderPage();
+    expect((await screen.findAllByText(/Sorting…/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Uncategorized/).length).toBeGreaterThan(0);
+  });
+
   it("lists the new rows once the refetch lands", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const now = new Date();

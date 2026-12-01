@@ -10,12 +10,15 @@ export function CategoryRow({
   total,
   share,
   month,
+  sorting = false,
 }: {
   category: string;
   total: number;
   /** The category's share of the month, e.g. "58%". */
   share: string;
   month: Date;
+  /** Some of it is rows the sync just added that post-sync hasn't sorted yet. */
+  sorting?: boolean;
 }) {
   const isNone = category === UNCATEGORIZED_LABEL;
   return (
@@ -28,7 +31,9 @@ export function CategoryRow({
         <CategoryAvatar category={isNone ? null : category} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium text-foreground">{category}</span>
-          <span className="block font-figure text-xs text-muted-foreground">{share}</span>
+          <span className="block font-figure text-xs text-muted-foreground">
+            {sorting ? `${share} · Sorting new transactions…` : share}
+          </span>
         </span>
         <span className="font-figure shrink-0 text-foreground">{formatEur(total)}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />

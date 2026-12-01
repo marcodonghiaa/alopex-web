@@ -9,6 +9,8 @@ let failTable: string | null = null;
 let spendByMonth: Record<string, Array<{ category: string | null; spend_eur: number }>> = {};
 // v_transactions_eur rows answered "not worth it".
 let regretRows: Array<Record<string, unknown>> = [];
+// Uncategorized rows the sync added in the last 30 minutes (the limit(1) query).
+let sortingRows: Array<Record<string, unknown>> = [];
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
@@ -18,7 +20,9 @@ vi.mock("@/integrations/supabase/client", () => ({
       q["eq"] = (c: string, v: string) => (c === "month" && (filters["month"] = v), q);
       q["gte"] = (_c: string, v: string) => ((filters["gte"] = v), q);
       q["lt"] = (_c: string, v: string) => ((filters["lt"] = v), q);
+      q["limit"] = () => ((filters["limit"] = "1"), q);
       q["then"] = (resolve: (v: unknown) => void) => {
+        if (filters["limit"]) return resolve({ data: sortingRows, error: null });
         if (table === "v_transactions_eur") {
           worthItBounds.push([filters["gte"] ?? "", filters["lt"] ?? ""]);
         }
@@ -180,6 +184,19 @@ describe("Spending page breakdown", () => {
       "Uncategorized20.0%€200.00",
     ]);
     expect(screen.queryByText("Total")).toBeNull();
+  });
+
+  // Bug 2026-12-01: rows the sync had just added read as €1,006.97 Uncategorized until post-sync
+  // sorted them 15 minutes later.
+  it("says Uncategorized has new rows still being sorted", async () => {
+    spendByMonth = { "2026-11-01": october };
+    sortingRows = [{ entry_reference: "x" }];
+    try {
+      renderPage();
+      expect(await screen.findByText(/Sorting new transactions/)).toBeInTheDocument();
+    } finally {
+      sortingRows = [];
+    }
   });
 
   // protects=spending history import is reachable from Spending, opening on spending;

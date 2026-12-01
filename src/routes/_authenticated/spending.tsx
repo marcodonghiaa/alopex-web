@@ -8,7 +8,7 @@ import { CategoryRow } from "@/components/spending/category-row";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDay, formatISODate, monthBounds } from "@/lib/date";
 import { cleanMerchantName } from "@/lib/merchant-name";
-import { categoryColor, UNCATEGORIZED_LABEL } from "@/lib/categories";
+import { categoryColor, SORTING_WINDOW_MS, UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { shareSummary } from "@/lib/chart-summary";
 import { categorySpend, sharePercent, spendChange, type MonthlySpendRow } from "@/lib/spending";
 import { TONE_TEXT } from "@/lib/tone";
@@ -121,6 +121,22 @@ async function fetchRegretSpend(month: Date): Promise<Array<RegretGroup>> {
   return groups;
 }
 
+// Whether the month has rows without a category that the sync added in the last 30 minutes:
+// post-sync sorts them 15 minutes after each sync, so Uncategorized says they're on their way.
+async function fetchSorting(month: Date): Promise<boolean> {
+  const { start, end } = monthBounds(month);
+  const { data, error } = await supabase
+    .from("v_transactions_eur")
+    .select("entry_reference")
+    .is("category", null)
+    .gte("created_at", new Date(Date.now() - SORTING_WINDOW_MS).toISOString())
+    .gte("booking_date", start)
+    .lt("booking_date", end)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
 function SpendingPage() {
   const search = Route.useSearch();
   const [month, setMonth] = useState<Date>(() => monthFromParam(search.month));
@@ -144,6 +160,12 @@ function SpendingPage() {
   const regretRows = regretQuery.data ?? [];
 
   const rows = useMemo(() => categorySpend(spendQuery.data ?? []), [spendQuery.data]);
+  const hasUncategorized = rows.some((r) => r.category === UNCATEGORIZED_LABEL);
+  const sortingQuery = useQuery({
+    queryKey: ["spend-sorting", formatISODate(month)],
+    queryFn: () => fetchSorting(month),
+    enabled: hasUncategorized,
+  });
   const total = rows.reduce((sum, r) => sum + r.spend_eur, 0);
   const prevTotal = categorySpend(prevSpendQuery.data ?? []).reduce((s, r) => s + r.spend_eur, 0);
   const change = prevSpendQuery.data ? spendChange(total, prevTotal) : null;
@@ -243,6 +265,7 @@ function SpendingPage() {
                   total={row.spend_eur}
                   share={sharePercent(row.spend_eur, total)}
                   month={month}
+                  sorting={row.category === UNCATEGORIZED_LABEL && sortingQuery.data === true}
                 />
               ))}
             </ul>
