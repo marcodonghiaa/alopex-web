@@ -81,14 +81,15 @@ function Row({
   line,
   money,
   rangeLabel,
+  wide,
 }: {
   line: Line;
   money: (eur: number) => string;
   rangeLabel: string | undefined;
+  /** Desktop: the sheet slides in from the side, like Add on Portfolio. */
+  wide: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  // Desktop: the sheet slides in from the side, like Add on Portfolio.
-  const wide = useMediaQuery("(min-width: 768px)");
   const content = (
     <>
       {line.avatar}
@@ -201,6 +202,8 @@ export function AllocationChart({
   rangeLabel?: string | undefined;
   format?: (eur: number) => string;
 }) {
+  // Asked once here, not per row (each would subscribe to matchMedia on every render).
+  const wide = useMediaQuery("(min-width: 768px)");
   const rows = allocationHistory(history, snapshots, undefined, reconstructed);
   const shown = asOf ? rows.filter((r) => r.snapshot_date <= asOf).at(-1) : rows.at(-1);
   // A day before the first row has no mix: say so, and grey out the first row's mix so the card
@@ -294,7 +297,7 @@ export function AllocationChart({
         {/* Capped beside the donut so each label and its value stay a pair on a wide screen. */}
         <ul className="w-full flex-1 divide-y divide-hairline sm:max-w-md">
           {lines.map((line) => (
-            <Row key={line.key} line={line} money={money} rangeLabel={rangeLabel} />
+            <Row key={line.key} line={line} money={money} rangeLabel={rangeLabel} wide={wide} />
           ))}
         </ul>
       </div>
