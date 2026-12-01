@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("@/integrations/supabase/client", async () => {
@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { ImportSettingsPage } from "./settings-page";
+import { IMPORT_HISTORY_KEY } from "@/components/import/import-wizard";
 
 const renderPage = () =>
   render(
@@ -90,5 +91,42 @@ describe("Settings › Import", () => {
     );
     expect(screen.getByRole("link", { name: "Crypto trades" })).toHaveAttribute("href", "/crypto");
     expect(screen.getByRole("link", { name: "Splitwise" })).toHaveAttribute("href", "/splitwise");
+  });
+});
+
+// polish F1: closing the history sheet mid-import unmounted the wizard; reopening could start a
+// second import of the same months. fails_when=the sheet closes while an import or undo runs
+describe("Import history sheet while importing", () => {
+  const open = (client: QueryClient) => {
+    hash.current = "";
+    render(
+      <QueryClientProvider client={client}>
+        <ImportSettingsPage />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Net worth history" }));
+  };
+
+  it("stays open while an import runs", async () => {
+    const client = new QueryClient();
+    open(client);
+    await act(async () => {
+      void client
+        .getMutationCache()
+        .build(client, { mutationKey: IMPORT_HISTORY_KEY, mutationFn: () => new Promise(() => {}) })
+        .execute(undefined)
+        .catch(() => {});
+    });
+    expect(client.isMutating({ mutationKey: IMPORT_HISTORY_KEY })).toBe(1);
+    // useIsMutating hears of it on the next tick, as in the app.
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Import history" })).toBeInTheDocument();
+  });
+
+  it("closes when nothing runs", () => {
+    open(new QueryClient());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Import history" })).toBeNull();
   });
 });

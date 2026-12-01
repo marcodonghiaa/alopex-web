@@ -14,7 +14,8 @@ import {
 } from "@/components/health/health-section";
 import { isDemoMode } from "@/lib/demo/mode";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ImportWizard } from "@/components/import/import-wizard";
+import { IMPORT_HISTORY_KEY, ImportWizard } from "@/components/import/import-wizard";
+import { useIsMutating } from "@tanstack/react-query";
 import { ImportStatement } from "@/components/transactions/import-statement";
 import { SettingsGroup } from "@/components/settings/settings-group";
 import { GroupedList } from "@/components/ui/grouped-list";
@@ -119,6 +120,7 @@ export function ImportSettingsPage() {
   const [history, setHistory] = useState(() => HASH_KIND[hash]);
   const [statement, setStatement] = useState(false);
   const wide = useMediaQuery("(min-width: 768px)");
+  const importing = useIsMutating({ mutationKey: IMPORT_HISTORY_KEY }) > 0;
   const rowButton = (label: string, onClick: () => void) => (
     <button type="button" aria-haspopup="dialog" onClick={onClick} className={ROW}>
       <span className="flex-1">{label}</span>
@@ -149,7 +151,8 @@ export function ImportSettingsPage() {
       </SettingsGroup>
       {/* The row above is its trigger, so the dialog's own stays hidden. */}
       <ImportStatement open={statement} onOpenChange={setStatement} triggerClassName="hidden" />
-      <Sheet open={!!history} onOpenChange={(open) => !open && setHistory(undefined)}>
+      {/* Not while an import or undo runs: closing would drop it mid-way (as the statement dialog). */}
+      <Sheet open={!!history} onOpenChange={(open) => !open && !importing && setHistory(undefined)}>
         <SheetContent
           side={wide ? "right" : "bottom"}
           aria-describedby={undefined}

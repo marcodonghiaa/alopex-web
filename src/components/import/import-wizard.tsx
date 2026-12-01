@@ -101,6 +101,9 @@ function fileError(err: unknown) {
   return err instanceof Error ? err.message : "Could not read that file.";
 }
 
+/** An import or undo in flight: whatever holds the wizard must not close under it. */
+export const IMPORT_HISTORY_KEY = ["import-history"];
+
 export function ImportWizard({ initialKind = "net_worth" }: { initialKind?: ImportKind } = {}) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<ImportKind>(initialKind);
@@ -148,6 +151,7 @@ export function ImportWizard({ initialKind = "net_worth" }: { initialKind?: Impo
   }
 
   const importRows = useMutation({
+    mutationKey: IMPORT_HISTORY_KEY,
     mutationFn: async () => {
       if (!plan) throw new Error("Choose a file first.");
       const { data, error: userError } = await supabase.auth.getUser();
@@ -166,6 +170,7 @@ export function ImportWizard({ initialKind = "net_worth" }: { initialKind?: Impo
   });
 
   const undo = useMutation({
+    mutationKey: IMPORT_HISTORY_KEY,
     mutationFn: async () => {
       if (!last || !userId) return;
       await undoImport(supabase as unknown as Writer, kind, userId, last.batchId);
