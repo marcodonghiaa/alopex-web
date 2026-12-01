@@ -1,10 +1,12 @@
 import { hiddenPages, setPageHidden } from "@/lib/hidden-pages";
+import { SIDEBAR_HIDDEN_KEY } from "@/lib/sidebar-hidden";
 
 // What this browser keeps for the signed-in user: the last page and its search, import batch ids
-// (import:last:<userId>:…), hidden pages and other per-user choices. The language stays: it's
-// the device's. The demo flag (mwv-demo) and the Supabase session are handled elsewhere.
+// (import:last:<userId>:…), hidden pages and other per-user choices. The language and the hidden
+// sidebar stay: they're the device's. The demo flag (mwv-demo) and the Supabase session are handled elsewhere.
+const DEVICE_KEYS = new Set(["alopex.locale", SIDEBAR_HIDDEN_KEY]);
 const isUserKey = (key: string) =>
-  (key.startsWith("alopex.") && key !== "alopex.locale") ||
+  (key.startsWith("alopex.") && !DEVICE_KEYS.has(key)) ||
   key.startsWith("import:last:") ||
   key.startsWith("mf.");
 

@@ -804,3 +804,93 @@ describe("phone top bar", () => {
     path.current = "/";
   });
 });
+
+// Desktop sidebar hide/show: remembered per browser, keyboard and screen-reader friendly.
+describe("desktop sidebar toggle", () => {
+  const aside = () => document.querySelector("aside")!;
+  const main = () => document.querySelector("main")!;
+  const hideBtn = () => screen.getByRole("button", { name: "Hide sidebar" });
+  const showBtn = () => screen.getByRole("button", { name: "Show sidebar" });
+
+  it("hides the sidebar, remembers it, and hands focus to Show", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(hideBtn()).toHaveAttribute("aria-expanded", "true");
+      expect(hideBtn()).toHaveAttribute("aria-controls", aside().id);
+      expect(aside()).not.toHaveAttribute("inert");
+      expect(main().className).toContain("md:pl-64");
+      fireEvent.click(hideBtn());
+      // Out of reach for Tab and screen readers while slid away; the page takes the room.
+      expect(aside()).toHaveAttribute("inert");
+      expect(aside().className).toContain("-translate-x-full");
+      expect(main().className).not.toContain("md:pl-64");
+      expect(showBtn()).toHaveAttribute("aria-expanded", "false");
+      expect(showBtn()).toHaveAttribute("aria-controls", aside().id);
+      expect(document.activeElement).toBe(showBtn());
+      expect(localStorage.getItem("alopex.sidebarHidden")).toBe("1");
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("starts hidden when this browser hid it, and Show brings it back with focus on Hide", () => {
+    rows.current = [];
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    renderLayout();
+    try {
+      expect(aside()).toHaveAttribute("inert");
+      fireEvent.click(showBtn());
+      expect(aside()).not.toHaveAttribute("inert");
+      expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
+      expect(document.activeElement).toBe(hideBtn());
+      expect(localStorage.getItem("alopex.sidebarHidden")).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("toggles with Cmd+B or Ctrl+B, but not while typing", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      fireEvent.keyDown(window, { key: "b", metaKey: true });
+      expect(aside()).toHaveAttribute("inert");
+      fireEvent.keyDown(window, { key: "B", ctrlKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      // Plain B, or B with other modifiers, does nothing.
+      fireEvent.keyDown(window, { key: "b" });
+      fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      const input = document.createElement("input");
+      document.body.append(input);
+      fireEvent.keyDown(input, { key: "b", metaKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      input.remove();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("names the shortcut on the buttons", () => {
+    rows.current = [];
+    renderLayout();
+    expect(hideBtn()).toHaveAttribute("aria-keyshortcuts", "Meta+B Control+B");
+  });
+
+  // fails_when=a phone shows the desktop Show button or loses its layout
+  it("never shows on a phone", () => {
+    rows.current = [];
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    renderLayout();
+    try {
+      expect(showBtn().className).toMatch(/(^| )hidden( |$)/);
+      expect(showBtn().className).toContain("md:flex");
+      expect(aside().className).toMatch(/(^| )hidden( |$)/);
+      expect(main().className).toContain("pt-[calc(2.75rem");
+    } finally {
+      localStorage.clear();
+    }
+  });
+});

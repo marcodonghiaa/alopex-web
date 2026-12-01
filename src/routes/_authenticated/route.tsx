@@ -8,7 +8,15 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { LogOut, Download, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  LogOut,
+  Download,
+  MoreHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Icon, iconOf, type IconComponent } from "@/components/icons/icon";
 import { useCategories } from "@/lib/use-categories";
@@ -33,6 +41,7 @@ import { useRecurringStreams } from "@/lib/use-recurring-streams";
 import { useQuery } from "@tanstack/react-query";
 import { fetchReviewCount, REVIEW_COUNT_KEY } from "@/lib/splitwise-sync";
 import { useHiddenPages } from "@/lib/hidden-pages";
+import { useSidebarHidden } from "@/lib/sidebar-hidden";
 import { useEdgeSwipeBack } from "@/components/ui/edge-swipe-back";
 import {
   isSettingsPath,
@@ -192,6 +201,19 @@ const SHEET_ROW =
   "flex min-h-11 items-center gap-3 px-4 py-2.5 text-left text-[0.9375rem] text-foreground active:bg-accent";
 const SHEET_ROW_ACTIVE = `${SHEET_ROW} bg-accent font-medium`;
 
+// Desktop sidebar hide/show: Cmd+B (Mac) or Ctrl+B, as in most editors. Not while typing.
+const SIDEBAR_ID = "app-sidebar";
+const SIDEBAR_SHORTCUT = "Meta+B Control+B";
+const SIDEBAR_TOGGLE =
+  "flex size-8 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
+function isSidebarShortcut(e: KeyboardEvent) {
+  if (e.key.toLowerCase() !== "b" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
+    return false;
+  }
+  const t = e.target as HTMLElement | null;
+  return !(t?.isContentEditable || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
+}
+
 type AppPage = { to: string; search: object };
 const LAST_APP_PAGE = "alopex.lastAppPage";
 // The last page outside Settings saved in this tab; only a plain in-app path is trusted
@@ -242,6 +264,35 @@ function AuthenticatedLayout() {
   // Entering or leaving Settings unmounts the link that was pressed: put keyboard focus on the
   // new menu's current link (else its first), so the next Tab doesn't skip the whole menu.
   const sidebar = useRef<HTMLElement>(null);
+  // Hidden sidebar: slid away and inert (out of Tab and screen readers); the page takes the room.
+  const [sidebarHidden, toggleSidebar] = useSidebarHidden();
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const showButton = useRef<HTMLButtonElement>(null);
+  const sidebarToggled = useRef(false);
+  const toggleSidebarFromUser = () => {
+    sidebarToggled.current = true;
+    toggleSidebar();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSidebarShortcut(e)) return;
+      e.preventDefault();
+      sidebarToggled.current = true;
+      toggleSidebar();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSidebar]);
+  // The button you pressed swaps for its twin: focus follows, unless you were elsewhere on the page
+  // (a shortcut pressed while reading a table leaves focus where it was).
+  useEffect(() => {
+    if (!sidebarToggled.current) return;
+    sidebarToggled.current = false;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !!sidebar.current?.contains(active);
+    if (sidebarHidden && lost) showButton.current?.focus();
+    if (!sidebarHidden && (lost || active === showButton.current)) hideButton.current?.focus();
+  }, [sidebarHidden]);
   const wasInSettings = useRef(inSettings);
   useEffect(() => {
     if (wasInSettings.current === inSettings) return;
@@ -367,14 +418,34 @@ function AuthenticatedLayout() {
       {/* Sidebar */}
       <aside
         ref={sidebar}
-        className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar md:flex"
+        id={SIDEBAR_ID}
+        inert={sidebarHidden}
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none md:flex",
+          sidebarHidden && "invisible -translate-x-full",
+        )}
       >
-        <div className="flex h-16 items-center gap-2.5 px-5">
+        <div className="flex h-16 items-center gap-2.5 pr-3 pl-5">
           <BrandMark className="size-8" />
           <span className="text-[0.9375rem] font-semibold tracking-tight text-sidebar-foreground">
             Alopex
           </span>
-          <DemoBadge className="ml-auto" />
+          <div className="ml-auto flex items-center gap-1">
+            <DemoBadge short />
+            <button
+              ref={hideButton}
+              type="button"
+              onClick={toggleSidebarFromUser}
+              aria-label="Hide sidebar"
+              aria-expanded="true"
+              aria-controls={SIDEBAR_ID}
+              aria-keyshortcuts={SIDEBAR_SHORTCUT}
+              title="Hide sidebar (⌘B / Ctrl+B)"
+              className={SIDEBAR_TOGGLE}
+            >
+              <PanelLeftClose className="size-[1.125rem]" aria-hidden />
+            </button>
+          </div>
         </div>
 
         {inSettings ? (
@@ -434,6 +505,26 @@ function AuthenticatedLayout() {
           )}
         </div>
       </aside>
+
+      {/* Desktop only: brings the hidden sidebar back, in the gutter the page leaves for it. */}
+      {sidebarHidden && (
+        <button
+          ref={showButton}
+          type="button"
+          onClick={toggleSidebarFromUser}
+          aria-label="Show sidebar"
+          aria-expanded="false"
+          aria-controls={SIDEBAR_ID}
+          aria-keyshortcuts={SIDEBAR_SHORTCUT}
+          title="Show sidebar (⌘B / Ctrl+B)"
+          className={cn(
+            SIDEBAR_TOGGLE,
+            "fixed top-4 left-3 z-30 hidden border bg-background md:flex",
+          )}
+        >
+          <PanelLeftOpen className="size-[1.125rem]" aria-hidden />
+        </button>
+      )}
 
       {/* Mobile top bar (iOS navigation bar): padded for the notch (safe-area-inset-top is 0 in a
           normal tab). Back on pages that aren't a tab; the page's name, unless its large title
@@ -599,7 +690,10 @@ function AuthenticatedLayout() {
       {/* Main content */}
       <main
         ref={page}
-        className="min-w-0 flex-1 pt-[calc(2.75rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pt-0 md:pb-0 md:pl-64"
+        className={cn(
+          "min-w-0 flex-1 pt-[calc(2.75rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 ease-out motion-reduce:transition-none md:pt-0 md:pb-0",
+          sidebarHidden ? "md:pl-14" : "md:pl-64",
+        )}
       >
         <Outlet />
         <footer className="mx-auto max-w-5xl px-4 pb-8 sm:px-8 md:pb-12">
