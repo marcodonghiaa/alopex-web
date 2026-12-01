@@ -41,7 +41,7 @@ export function CategoryRow({
     setOpen(false);
   }
   const purchases = useQuery({
-    // Under the key Activity's edits already refresh, so a changed row shows here too.
+    // Refetched on each open (staleTime 0), and under the key imports and Splitwise edits refresh.
     queryKey: ["category-transactions", formatISODate(month), category],
     queryFn: () => fetchCategoryPurchases(month, category),
     enabled: open,

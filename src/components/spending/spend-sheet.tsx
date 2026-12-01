@@ -8,6 +8,7 @@ import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 import { formatDay } from "@/lib/date";
 import type { Purchase } from "@/lib/category-purchases";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { cn } from "@/lib/utils";
 import { UNCATEGORIZED, formatEur, monthParam } from "@/lib/transactions";
 
 /**
@@ -43,7 +44,10 @@ export function SpendSheet({
       <SheetContent
         side={phone ? "bottom" : "right"}
         aria-describedby={undefined}
-        className={`gap-0 overflow-y-auto border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11 ${phone ? "max-h-[88dvh] rounded-t-xl" : "pt-6"}`}
+        className={cn(
+          "gap-0 overflow-y-auto border-0 bg-background px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11",
+          phone ? "max-h-[88dvh] rounded-t-xl pt-2" : "pt-6",
+        )}
       >
         {phone && (
           <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
