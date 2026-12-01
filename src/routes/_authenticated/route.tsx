@@ -54,6 +54,7 @@ import {
   SettingsSidebar,
   SIDEBAR_LINK,
   SIDEBAR_LINK_ACTIVE,
+  SIDEBAR_TOGGLE,
 } from "@/components/settings/settings-nav";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -209,8 +210,6 @@ const SHEET_ROW_ACTIVE = `${SHEET_ROW} bg-accent font-medium`;
 // Desktop sidebar hide/show (shortcut: see isSidebarShortcut).
 const SIDEBAR_ID = "app-sidebar";
 const SIDEBAR_SHORTCUT = "Meta+B Control+B";
-const SIDEBAR_TOGGLE =
-  "flex size-8 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
 
 type AppPage = { to: string; search: object };
 const LAST_APP_PAGE = "alopex.lastAppPage";
@@ -509,7 +508,8 @@ function AuthenticatedLayout() {
           title="Show sidebar (⌘B / Ctrl+B)"
           className={cn(
             SIDEBAR_TOGGLE,
-            "fixed top-4 left-3 z-30 hidden border bg-background md:flex",
+            // On the page, not the sidebar: the page's hover colour.
+            "fixed top-4 left-3 z-30 hidden border bg-background hover:bg-accent md:flex",
           )}
         >
           <PanelLeftOpen className="size-[1.125rem]" aria-hidden />

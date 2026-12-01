@@ -924,6 +924,9 @@ describe("desktop sidebar toggle", () => {
       expect(phoneParts()).toEqual(before);
       // The Show button is desktop-only, like the sidebar it brings back.
       expect(showBtn().className).toMatch(/(^| )hidden .*md:flex/);
+      // polish-1 #11: it sits on the page, so it hovers like the page, not the sidebar.
+      expect(showBtn().className).toContain("hover:bg-accent");
+      expect(showBtn().className).not.toContain("hover:bg-sidebar-accent");
     } finally {
       localStorage.clear();
     }
