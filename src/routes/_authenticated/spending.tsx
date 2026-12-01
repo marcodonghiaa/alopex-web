@@ -223,7 +223,7 @@ function SpendingPage() {
                 <Link
                   to="/settings/import"
                   hash="spending"
-                  className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-2 hover:underline"
+                  className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-2"
                 >
                   Import past months from a spreadsheet
                 </Link>

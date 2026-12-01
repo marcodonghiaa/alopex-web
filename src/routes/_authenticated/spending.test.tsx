@@ -57,8 +57,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     hash,
     search,
     resetScroll,
+    className,
   }: {
     children: React.ReactNode;
+    className?: string;
     to?: string;
     hash?: string;
     search?: Record<string, string>;
@@ -69,6 +71,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
         search ? `/transactions?${new URLSearchParams(search).toString()}` : `${to}#${hash ?? ""}`
       }
       data-reset-scroll={String(resetScroll ?? true)}
+      className={className}
     >
       {children}
     </a>
@@ -216,6 +219,8 @@ describe("Spending page breakdown", () => {
     expect(
       screen.getByRole("link", { name: "Import past months from a spreadsheet" }),
     ).toHaveAttribute("href", "/settings/import#spending");
+    // A link, not a caption: underlined before any hover (phones have none).
+    expect(screen.getByRole("link", { name: /Import past months/ })).toHaveClass("underline");
   });
 
   // iOS view (fonts): the label over the figure is set like Net Worth's "Year to date".
