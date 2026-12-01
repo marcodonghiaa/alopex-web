@@ -7,7 +7,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LogOut,
   Download,
@@ -41,7 +41,7 @@ import { useRecurringStreams } from "@/lib/use-recurring-streams";
 import { useQuery } from "@tanstack/react-query";
 import { fetchReviewCount, REVIEW_COUNT_KEY } from "@/lib/splitwise-sync";
 import { useHiddenPages } from "@/lib/hidden-pages";
-import { useSidebarHidden } from "@/lib/sidebar-hidden";
+import { isSidebarHidden, setSidebarHidden, useSidebarHidden } from "@/lib/sidebar-hidden";
 import { useEdgeSwipeBack } from "@/components/ui/edge-swipe-back";
 import {
   isSettingsPath,
@@ -265,7 +265,8 @@ function AuthenticatedLayout() {
   // new menu's current link (else its first), so the next Tab doesn't skip the whole menu.
   const sidebar = useRef<HTMLElement>(null);
   // Hidden sidebar: slid away and inert (out of Tab and screen readers); the page takes the room.
-  const [sidebarHidden, toggleSidebar] = useSidebarHidden();
+  const sidebarHidden = useSidebarHidden();
+  const toggleSidebar = useCallback(() => setSidebarHidden(!isSidebarHidden()), []);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const sidebarToggled = useRef(false);

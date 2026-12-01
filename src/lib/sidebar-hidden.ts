@@ -1,30 +1,47 @@
-import { useCallback, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /** This browser's choice to hide the desktop sidebar. A device layout, so sign-out keeps it. */
 export const SIDEBAR_HIDDEN_KEY = "alopex.sidebarHidden";
 
-function savedHidden(): boolean {
+// Used only while the browser blocks storage (private mode): the choice lasts until reload.
+let unsaved = false;
+const listeners = new Set<() => void>();
+
+/** Whether the desktop sidebar is hidden in this browser. */
+export function isSidebarHidden(): boolean {
   try {
     return localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1";
   } catch {
-    return false; // Storage blocked (private mode): start shown.
+    return unsaved;
   }
 }
 
-/** Whether the desktop sidebar is hidden, and a toggle that remembers the choice in this browser. */
-export function useSidebarHidden(): [boolean, () => void] {
-  const [hidden, setHidden] = useState(savedHidden);
-  const toggle = useCallback(() => {
-    setHidden((was) => {
-      const next = !was;
-      try {
-        if (next) localStorage.setItem(SIDEBAR_HIDDEN_KEY, "1");
-        else localStorage.removeItem(SIDEBAR_HIDDEN_KEY);
-      } catch {
-        // Storage blocked: the choice lasts until reload.
-      }
-      return next;
-    });
-  }, []);
-  return [hidden, toggle];
+/** Hides or shows the desktop sidebar and remembers it in this browser. */
+export function setSidebarHidden(hidden: boolean): void {
+  unsaved = hidden;
+  try {
+    if (hidden) localStorage.setItem(SIDEBAR_HIDDEN_KEY, "1");
+    else localStorage.removeItem(SIDEBAR_HIDDEN_KEY);
+  } catch {
+    // Storage blocked: `unsaved` holds it.
+  }
+  listeners.forEach((l) => l());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  // Another tab changed it (null: that tab cleared all storage).
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === SIDEBAR_HIDDEN_KEY) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/** Whether the desktop sidebar is hidden, re-rendering when this or another tab changes it. */
+export function useSidebarHidden(): boolean {
+  return useSyncExternalStore(subscribe, isSidebarHidden, () => false);
 }
