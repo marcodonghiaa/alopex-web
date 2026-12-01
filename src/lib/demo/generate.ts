@@ -17,7 +17,7 @@ import {
   sum,
   type DemoDb,
 } from "./helpers";
-import { dailyTransactions, monthlyTransactions, signedEur } from "./bank-activity";
+import { dailyTransactions, monthlyTransactions, signedEur, tx } from "./bank-activity";
 import { deriveViews } from "./views";
 
 // Fake data for the public demo. A pure function of the calendar day: same day, same numbers; a
@@ -104,13 +104,26 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     { length: todayNum - firstOfMonth + 1 },
     (_, i) => firstOfMonth + i,
   );
-  const transactions = activityDays
-    .flatMap((n) => [...monthlyTransactions(n), ...dailyTransactions(n, todayNum)])
-    .sort(
-      (a, b) =>
-        b.booking_date!.localeCompare(a.booking_date!) ||
-        a.entry_reference.localeCompare(b.entry_reference),
-    );
+  // The latest charge of each suggested stream, so its sheet asks "Is this a subscription?".
+  const suggestedCharges = DEMO_SUGGESTED.filter((g) => todayNum - g.ago >= firstOfMonth).map((g) =>
+    tx({
+      entry_reference: `demo-${iso(todayNum - g.ago)}-${g.name}`,
+      booking_date: iso(todayNum - g.ago),
+      amount: g.amount,
+      category: g.category,
+      creditor_name: g.name,
+      // Untagged (rhythm only), as the detector suggests it.
+      transaction_type: "One-time",
+    }),
+  );
+  const transactions = [
+    ...activityDays.flatMap((n) => [...monthlyTransactions(n), ...dailyTransactions(n, todayNum)]),
+    ...suggestedCharges,
+  ].sort(
+    (a, b) =>
+      b.booking_date!.localeCompare(a.booking_date!) ||
+      a.entry_reference.localeCompare(b.entry_reference),
+  );
   // The latest move to savings is also seen arriving there, and the two sides wait as an
   // auto-paired transfer, so the Transfers list shows Keep / Not a transfer.
   const out = transactions.find((t) => t.entry_reference.endsWith("-to-savings"))!;

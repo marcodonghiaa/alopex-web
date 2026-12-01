@@ -92,7 +92,15 @@ import {
 import { WorthItSpotlight } from "@/components/transactions/worth-it";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { DayInput, FilterSheet } from "@/components/transactions/filter-sheet";
-import { RECURRING_KEY, refreshRecurring } from "@/lib/use-recurring-streams";
+import { RECURRING_KEY, refreshRecurring, useRecurringStreams } from "@/lib/use-recurring-streams";
+import { romeToday } from "@/lib/recurring";
+import {
+  fetchTxKeys,
+  streamForTx,
+  streamsToAsk,
+  txKeyId,
+  useSubscriptionAnswer,
+} from "@/lib/subscription-question";
 import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 
 export const Route = createFileRoute("/_authenticated/transactions")({
@@ -293,6 +301,29 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
   const answerWorthIt = useTransactionFieldMutation(queryClient, listKey, "worth_it", {
     errorMessage: "Couldn't save answer",
   });
+
+  // "Is this a subscription?" on charges of streams the detector isn't sure about. Their merchant
+  // keys come from every suggested stream, answered or not, so an answer doesn't refetch them.
+  const streams = useRecurringStreams().data;
+  const toAsk = useMemo(() => streamsToAsk(streams ?? [], romeToday()), [streams]);
+  const askKeys = useMemo(
+    () =>
+      [
+        ...new Set(
+          (streams ?? [])
+            .filter((s) => s.detected_status === "suggested" && s.merchant_key)
+            .map((s) => s.merchant_key!),
+        ),
+      ].sort(),
+    [streams],
+  );
+  const txKeysQuery = useQuery({
+    queryKey: ["tx-merchant-keys", askKeys],
+    queryFn: () => fetchTxKeys(askKeys),
+    enabled: askKeys.length > 0,
+    staleTime: 60_000,
+  });
+  const answerSub = useSubscriptionAnswer(queryClient);
 
   const renameTx = useRenameMerchantMutation(queryClient);
 
@@ -614,6 +645,17 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
     const account = accounts[uid];
     return account ? accountName(account) : "Unknown account";
   };
+  const askFor = (tx: TransactionRow): TransactionViewProps["askSubscription"] => {
+    if (isSplitwiseShare(tx) || toAsk.length === 0) return undefined;
+    const key = txKeysQuery.data?.get(txKeyId(tx.account_uid, tx.entry_reference));
+    const stream = streamForTx(tx, key, toAsk);
+    if (!stream) return undefined;
+    return {
+      saving: answerSub.isPending && answerSub.variables?.stream.id === stream.id,
+      onAnswer: (yes) => answerSub.mutate({ stream, action: yes ? "confirm" : "dismiss" }),
+      onUndo: () => answerSub.mutate({ stream, action: "undismiss" }),
+    };
+  };
   const viewProps = (tx: TransactionRow): TransactionViewProps => ({
     tx,
     selected: selected.has(txId(tx)),
@@ -629,6 +671,7 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
     onSelectType: (next) => updateType.mutate({ tx, value: next }),
     accountLabel: labelFor(tx.account_uid),
     onAnswerWorthIt: (worthIt) => answerWorthIt.mutate({ tx, value: worthIt }),
+    askSubscription: askFor(tx),
     savingSplit: updateSplit.isPending && isSameTx(updateSplit.variables?.tx, tx),
     onSaveSplit: (personalAmount, owedBy) => updateSplit.mutate({ tx, personalAmount, owedBy }),
     splitContacts: contactsQuery.data ?? [],

@@ -18,9 +18,13 @@ const limits: Array<{ table: string; n: number }> = [];
 const cap = vi.hoisted(() => ({ rows: 1000 }));
 let rpcResult: { data: unknown; error: { message: string } | null } = { data: [], error: null };
 const invoke = vi.hoisted(() => vi.fn());
+const rpcCalls: Array<[string, unknown]> = [];
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: () => Promise.resolve(rpcResult),
+    rpc: (fn: string, args: unknown) => {
+      rpcCalls.push([fn, args]);
+      return Promise.resolve(rpcResult);
+    },
     functions: { invoke },
     from: (table: string) => {
       const q: Record<string, unknown> = {};
@@ -1381,5 +1385,95 @@ describe("Month switch while the next month loads", () => {
     const stale = (await screen.findAllByText("Hotel Alpha"))[0]!.closest("[aria-busy]");
     hangTable = null;
     expect(stale).toHaveClass("opacity-50", "pointer-events-none");
+  });
+});
+
+// protects=the Activity sheet asks "Is this a subscription?" for a charge of an unsure stream
+// and answers through stream_action; fails_when=the question is missing, asked for another
+// merchant, or Yes doesn't confirm the stream
+describe("Is this a subscription? on Activity", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const charge = (ref: string, name: string) => ({
+    entry_reference: ref,
+    account_uid: "a1",
+    booking_date: today,
+    category: "Health",
+    creditor_name: name,
+    currency: "EUR",
+    amount: 39,
+    signed_amount_eur: -39,
+    credit_debit_indicator: "DBIT",
+    flow_type: "spend",
+    transaction_type: "One-time",
+  });
+
+  beforeEach(() => {
+    rpcCalls.length = 0;
+    rows["v_transactions_eur"] = [charge("y1", "Yoga Studio"), charge("g1", "Gym Other")];
+    rows["transactions"] = [
+      {
+        account_uid: "a1",
+        entry_reference: "y1",
+        merchant_key: "yoga studio",
+        transaction_type_source: null,
+      },
+      {
+        account_uid: "a1",
+        entry_reference: "g1",
+        merchant_key: "gym other",
+        transaction_type_source: null,
+      },
+    ];
+    rows["recurring_streams"] = [
+      {
+        id: "st-1",
+        merchant_key: "yoga studio",
+        account_uid: "a1",
+        display_name: "Yoga Studio",
+        typical_amount: 39,
+        first_charged: "2020-01-01",
+        last_charged: today,
+        next_expected: null,
+        cadence: "monthly",
+        detected_status: "suggested",
+        user_status: null,
+        prev_user_status: null,
+        cancelled_on: null,
+      },
+    ];
+  });
+
+  it("asks only for the unsure stream's charge, and Yes confirms it", async () => {
+    renderPage();
+    await screen.findAllByText("Subscription?");
+    // Phone cards and the desktop table both render here: every hint sits on the yoga charge.
+    for (const hint of screen.getAllByText("Subscription?"))
+      expect(hint.closest("li,tr")?.textContent).toContain("Yoga Studio");
+    const [card] = await screen.findAllByRole("button", { name: /Yoga Studio/ });
+    await userEvent.click(card!);
+    const ask = await screen.findByRole("group", { name: "Is this a subscription?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Yes" }));
+    await waitFor(() =>
+      expect(rpcCalls).toContainEqual([
+        "stream_action",
+        { p_stream: "st-1", p_action: "confirm", p_args: {} },
+      ]),
+    );
+  });
+
+  it("No dismisses the stream, Undo brings it back", async () => {
+    renderPage();
+    const [card] = await screen.findAllByRole("button", { name: /Yoga Studio/ });
+    await userEvent.click(card!);
+    const ask = await screen.findByRole("group", { name: "Is this a subscription?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "No" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(
+        rpcCalls
+          .filter(([fn]) => fn === "stream_action")
+          .map(([, a]) => (a as { p_action: string }).p_action),
+      ).toEqual(["dismiss", "undismiss"]),
+    );
   });
 });
