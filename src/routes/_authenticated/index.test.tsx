@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -53,7 +53,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: ({ children, to, hash }: { children: React.ReactNode; to?: string; hash?: string }) => (
-    <a href={to === "/settings/import" ? `${to}#${hash}` : "/health"}>{children}</a>
+    <a href={hash ? `${to}#${hash}` : to}>{children}</a>
   ),
 }));
 vi.mock("recharts", async (importOriginal) => ({
@@ -62,6 +62,7 @@ vi.mock("recharts", async (importOriginal) => ({
 }));
 
 import { Route } from "./index";
+import { PHONE_BAR_ACTION_ID } from "@/components/phone-bar-action";
 
 const Page = Route.options.component as () => React.JSX.Element;
 
@@ -159,13 +160,73 @@ const day = (snapshot_date: string, total_eur: number) => ({
 describe("Net worth page: import", () => {
   // protects=net worth history import is reachable from Net Worth; fails_when=the link goes away
   // with the old Import page
-  it("links to Settings › Import for past months", () => {
-    renderPage();
+  // N5: it was a bare text line under the card; it now sits in the "+" menu in the top bar, like
+  // Portfolio and Activity. fails_when=the bare line comes back or the "+" loses the import row
+  it("offers importing past months from the + in the top bar", async () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <div id={PHONE_BAR_ACTION_ID} data-testid="bar" />
+        <Page />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("link", { name: /Import past months/ })).toBeNull();
+    await userEvent.click(
+      await within(screen.getByTestId("bar")).findByRole("button", { name: "Add to net worth" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Add" });
     expect(
-      screen
-        .getByRole("link", { name: "Import past months from a spreadsheet" })
+      within(sheet)
+        .getByRole("link", { name: /Import past months/ })
         .getAttribute("href"),
     ).toBe("/settings/import#net-worth");
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Connect a bank/ })
+        .getAttribute("href"),
+    ).toBe("/accounts");
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Add investments/ })
+        .getAttribute("href"),
+    ).toBe("/portfolio");
+  });
+});
+
+// N9: an empty page said one muted sentence and offered nothing. fails_when=a new user with no
+// balances and no history gets no way to start
+describe("Net worth page: empty", () => {
+  it("offers connecting a bank or adding investments when there is nothing yet", async () => {
+    rowsFor = { v_net_worth_daily: [] };
+    renderPage();
+    expect(await screen.findByText("No balances yet")).toBeInTheDocument();
+    const links = screen.getAllByRole("link");
+    expect(links.find((l) => l.textContent === "Connect a bank")?.getAttribute("href")).toBe(
+      "/accounts",
+    );
+    expect(links.find((l) => l.textContent === "Add investments")?.getAttribute("href")).toBe(
+      "/portfolio",
+    );
+    expect(screen.queryByText("No data to chart yet.")).toBeNull();
+    rowsFor = {};
+  });
+});
+
+// N2: the currency was a 3-way pill in the title row, the loudest control on a phone for a display
+// preference. Phone: a small "EUR" button on the range line opens a sheet. fails_when=the phone
+// picker is gone or a pick doesn't change the currency
+describe("Net worth page: currency on a phone", () => {
+  it("switches currency from the small button's sheet", async () => {
+    rowsFor = { fx_rates: [{ date: "2026-11-12", currency: "USD", rate_to_eur: 0.9024 }] };
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Display currency: EUR" }));
+    const sheet = await screen.findByRole("dialog", { name: "Display currency" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "USD" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("1 USD = 0.9024 EUR · ECB")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Display currency: USD" })).toBeInTheDocument();
+    rowsFor = {};
   });
 });
 
@@ -198,6 +259,8 @@ describe("Net worth page: headline (iOS view board)", () => {
     const title = await screen.findByRole("heading", { level: 1, name: "Net worth" });
     expect(title.className).toContain("font-semibold");
     expect(title.className).toContain("text-foreground");
+    // N1: on a phone the top bar already names the page (Portfolio does the same).
+    expect(title.closest("header")?.className).toContain("max-md:sr-only");
   });
 
   it("offers WTD and no 2Y", async () => {

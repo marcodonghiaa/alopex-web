@@ -114,4 +114,26 @@ describe("figure-display (HeadlineFigure)", () => {
     expect(screen.getByText("▲ €5.00")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  // Net Worth audit N10: the tappable chip looked like static text. fails_when=the chip loses its
+  // faint pill fill (the only sign it is a control) or the static amount gains one
+  it("gives the tappable chip a pill fill, and the static amount none", () => {
+    const { rerender } = render(
+      <HeadlineFigure
+        value={1000}
+        currency="EUR"
+        change={{ value: 250, percent: 0.25, className: "text-positive" }}
+      />,
+    );
+    const chip = screen.getByRole("button", { name: /show change as amount/i });
+    expect(chip.querySelector(".bg-muted\\/60")).not.toBeNull();
+    rerender(
+      <HeadlineFigure
+        value={1000}
+        currency="EUR"
+        change={{ value: 5, percent: null, className: "" }}
+      />,
+    );
+    expect(document.querySelector(".bg-muted\\/60")).toBeNull();
+  });
 });

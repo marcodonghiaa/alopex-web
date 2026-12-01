@@ -14,6 +14,12 @@ import { CHART_RANGES, RANGE_LABEL, chartPoints, inRange, type ChartRange } from
 import { useNetWorthSources } from "@/lib/net-worth-queries";
 import { TONE_TEXT, toneOf } from "@/lib/tone";
 import { Alert } from "@/components/ui/alert";
+import { EmptyState } from "@/components/empty-state";
+import { ActionMenu, type ActionRow } from "@/components/transactions/add-menu";
+import { buttonVariants } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { GroupedList } from "@/components/ui/grouped-list";
+import { Check, ChevronDown, FileUp, Landmark, LineChart } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSyncStatus } from "@/components/health/use-health";
 import { RETURN_NOISE_BAND } from "@/lib/performance";
@@ -64,6 +70,94 @@ function formatMoney(value: number, currency: Currency): string {
     currency,
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+// The ways in to a net worth, for "+" and the empty page alike (the welcome checklist's steps).
+const ADD_ROWS: Array<ActionRow> = [
+  { label: "Connect a bank", hint: "Balances show at once", icon: Landmark, to: "/accounts" },
+  {
+    label: "Add investments",
+    hint: "Stocks, ETFs, funds, bonds or crypto",
+    icon: LineChart,
+    to: "/portfolio",
+  },
+  {
+    label: "Import past months",
+    hint: "Net worth history from a spreadsheet",
+    icon: FileUp,
+    to: "/settings/import",
+    hash: "net-worth",
+  },
+];
+
+// Phone: the display currency is a preference, so it is a small muted button on the range line
+// opening a short sheet, not a pill in the title row.
+function CurrencyPicker({ value, onChange }: { value: Currency; onChange: (c: Currency) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Display currency: ${value}`}
+        onClick={() => setOpen(true)}
+        className="-my-2.5 inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-sm pl-2 text-[0.9375rem] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:hidden"
+      >
+        {value}
+        <ChevronDown aria-hidden className="size-4" />
+      </button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          className="gap-0 rounded-t-xl border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11"
+        >
+          <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
+          <SheetHeader className="mb-4 text-left">
+            <SheetTitle className="text-xl">Display currency</SheetTitle>
+          </SheetHeader>
+          <GroupedList>
+            {CURRENCIES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={c === value}
+                onClick={() => {
+                  onChange(c);
+                  setOpen(false);
+                }}
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left text-[0.9375rem] text-foreground active:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+              >
+                {c}
+                {c === value && <Check aria-hidden className="size-5 text-primary" />}
+              </button>
+            ))}
+          </GroupedList>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+// Loading the breakdown: its title and row-shaped placeholders, the shape that is coming.
+function BreakdownSkeleton() {
+  return (
+    <div role="status" aria-label="Loading breakdown">
+      <Skeleton className="mb-3 h-6 w-28" />
+      <div className="divide-y divide-hairline rounded-lg bg-card sm:p-6">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex min-h-16 items-center gap-3 px-4 py-2.5 sm:px-2">
+            <Skeleton className="size-10 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3 w-12" />
+            </div>
+            <Skeleton className="h-3.5 w-16" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function NetWorthPage() {
@@ -117,20 +211,22 @@ function NetWorthPage() {
       ? rangeDeltaEur / Math.abs(chartFirst.total_eur)
       : null;
 
+  // Nothing at all yet: one way in, not an empty figure, chart and breakdown.
+  const empty = settled && latest == null && chartData.length === 0;
+  const rangeText =
+    scrubbed && chartFirst
+      ? `${formatDay(chartFirst.snapshot_date)} – ${formatDay(scrubbed.snapshot_date)}`
+      : RANGE_LABEL[range];
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 md:py-12">
-      <header className="mb-3 flex items-center justify-between gap-4">
-        {/* Titled like the Breakdown card (iOS view board). */}
-        <div className="text-lg">
-          <h1 className="inline font-semibold text-foreground">Net worth</h1>
-          {scrubbed && (
-            <span className="text-[0.9375rem] text-muted-foreground">
-              {" "}
-              · {formatDay(scrubbed.snapshot_date)}
-            </span>
-          )}
-        </div>
-        <div className="shrink-0">
+      {/* Titled like the Breakdown card (iOS view board). On a phone the top bar names the page,
+          as on Portfolio; a scrubbed day is named once, on the range line under the figure. */}
+      <header className="mb-3 flex items-center justify-between gap-4 max-md:sr-only">
+        <h1 className="text-lg font-semibold text-foreground">Net worth</h1>
+        <div className="flex shrink-0 items-center gap-3">
+          {/* Phone: "+" in the top bar. Desktop: an Add button here, the same menu. */}
+          <ActionMenu label="Add to net worth" title="Add" rows={ADD_ROWS} desktop="Add" />
           <SegmentedControl
             label="Display currency"
             options={CURRENCIES.map((c) => ({ value: c, label: c }))}
@@ -152,148 +248,169 @@ function NetWorthPage() {
 
       {extraError && <Alert className="mb-6">Some data didn't load: {extraError.message}</Alert>}
 
-      {/* Headline: the number is the screen */}
-      <section aria-label="Net worth today" className="mb-6">
-        <div className="min-h-12">
-          {!settled || (currency !== "EUR" && fxQuery.isPending) ? (
-            <Skeleton className="h-12 w-72" />
-          ) : latest == null ? (
-            <p className="text-sm text-muted-foreground">
-              No balances yet: connect a bank or add an investment.
-            </p>
-          ) : headline != null && shownValue != null ? (
-            <HeadlineFigure
-              value={shownValue}
-              currency={currency}
-              change={
-                rangeDeltaEur != null && rateToEur != null
-                  ? {
-                      value: rangeDeltaEur / rateToEur,
-                      percent: rangeChange,
-                      className: TONE_TEXT[toneOf(rangeChange ?? 0, RETURN_NOISE_BAND)],
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No {currency} exchange rate available yet.
-            </p>
-          )}
-        </div>
-
-        {/* The range the change beside the figure covers, named once. */}
-        {rangeDeltaEur != null && rateToEur != null && (
-          <p className="mt-1 text-[0.9375rem] text-muted-foreground">
-            {scrubbed && chartFirst
-              ? `${formatDay(chartFirst.snapshot_date)} – ${formatDay(scrubbed.snapshot_date)}`
-              : RANGE_LABEL[range]}
-          </p>
-        )}
-        {currency !== "EUR" && headline != null && rateToEur != null && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            1 {currency} = {formatNumber(rateToEur, 4)} EUR · ECB
-          </p>
-        )}
-      </section>
-
-      {/* Chart: one line, no grid; scrub it to read any day */}
-      <section aria-label="Net worth over time" className="mb-8">
-        <div
-          className="-mx-1 h-52 sm:h-80"
-          role="img"
-          aria-label={
-            // The chart's own range and the currency on screen, not always EUR and today.
-            chartFirst && chartData.length > 0
-              ? trendSummary(
-                  "Net worth over time",
-                  chartFirst.total_eur,
-                  chartData.at(-1)!.total_eur,
-                  (v) =>
-                    rateToEur != null
-                      ? formatMoney(v / rateToEur, currency)
-                      : formatMoney(v, "EUR"),
-                )
-              : "Net worth over time"
-          }
-        >
-          {!settled ? (
-            <Skeleton className="h-full w-full" />
-          ) : chartData.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              No data to chart yet.
+      {empty ? (
+        <EmptyState
+          className="rounded-lg bg-card"
+          title="No balances yet"
+          hint="Connect a bank or add your investments to see your net worth."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link to="/accounts" className={buttonVariants({ size: "sm" })}>
+                Connect a bank
+              </Link>
+              <Link
+                to="/portfolio"
+                className={buttonVariants({ size: "sm", variant: "secondary" })}
+              >
+                Add investments
+              </Link>
             </div>
-          ) : (
-            <ValueChart
-              data={chartData}
-              dataKey="total_eur"
-              name="Net worth"
-              estimateKey="estimated_eur"
-              onScrub={setScrubIndex}
-            />
-          )}
-        </div>
-
-        <div data-chart-controls className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <SegmentedControl
-              label="Chart range"
-              options={CHART_RANGES.map((r) => ({ value: r, label: r }))}
-              value={range}
-              onChange={setRange}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-            {sync &&
-              (sync.attention > 0 ? (
-                // A failing check: the line becomes the way to it.
-                <Link
-                  to="/settings/overview"
-                  hash="health"
-                  className="inline-flex min-h-6 items-center underline decoration-hairline underline-offset-4 hover:text-foreground"
-                >
-                  {sync.text} ·{" "}
-                  <span className="ml-1 text-warning">
-                    {sync.attention} {sync.attention === 1 ? "check needs" : "checks need"}{" "}
-                    attention
-                  </span>
-                </Link>
-              ) : (
-                <span>{sync.text}</span>
-              ))}
-            {chartData.some((p) => p.estimated_eur != null) && (
-              <LegendDot
-                color="var(--color-muted-foreground)"
-                label="No data (straight line)"
-                dashed
-              />
-            )}
-          </div>
-        </div>
-      </section>
-
-      {!settled ? (
-        <Skeleton aria-label="Loading breakdown" className="h-72 w-full rounded-lg" />
-      ) : (
-        <AllocationChart
-          history={historyQuery.data ?? []}
-          snapshots={snapshots}
-          reconstructed={reconstructedQuery.data ?? []}
-          asOf={scrubbed?.snapshot_date}
-          format={(eur) =>
-            rateToEur != null ? formatMoney(eur / rateToEur, currency) : formatMoney(eur, "EUR")
           }
         />
+      ) : (
+        <>
+          {/* Headline: the number is the screen */}
+          <section aria-label="Net worth today" className="mb-6">
+            <div className="min-h-12">
+              {!settled || (currency !== "EUR" && fxQuery.isPending) ? (
+                <Skeleton className="h-12 w-72" />
+              ) : latest == null ? (
+                <p className="text-sm text-muted-foreground">
+                  No balances yet: connect a bank or add an investment.
+                </p>
+              ) : headline != null && shownValue != null ? (
+                <HeadlineFigure
+                  value={shownValue}
+                  currency={currency}
+                  change={
+                    rangeDeltaEur != null && rateToEur != null
+                      ? {
+                          value: rangeDeltaEur / rateToEur,
+                          percent: rangeChange,
+                          className: TONE_TEXT[toneOf(rangeChange ?? 0, RETURN_NOISE_BAND)],
+                        }
+                      : undefined
+                  }
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No {currency} exchange rate available yet.
+                </p>
+              )}
+            </div>
+
+            {/* The range the change beside the figure covers, named once; the phone's currency
+                button sits at its end (also when a currency has no rate, to switch back). */}
+            {settled && latest != null && (
+              <div className="mt-1 flex min-h-6 items-center justify-between gap-3">
+                <p className="text-[0.9375rem] text-muted-foreground">
+                  {rangeDeltaEur != null && rateToEur != null ? rangeText : null}
+                </p>
+                <CurrencyPicker value={currency} onChange={setCurrency} />
+              </div>
+            )}
+            {currency !== "EUR" && headline != null && rateToEur != null && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                1 {currency} = {formatNumber(rateToEur, 4)} EUR · ECB
+              </p>
+            )}
+          </section>
+
+          {/* Chart: one line, no grid; scrub it to read any day */}
+          <section aria-label="Net worth over time" className="mb-8">
+            <div
+              className="-mx-1 h-52 sm:h-80"
+              role="img"
+              aria-label={
+                // The chart's own range and the currency on screen, not always EUR and today.
+                chartFirst && chartData.length > 0
+                  ? trendSummary(
+                      "Net worth over time",
+                      chartFirst.total_eur,
+                      chartData.at(-1)!.total_eur,
+                      (v) =>
+                        rateToEur != null
+                          ? formatMoney(v / rateToEur, currency)
+                          : formatMoney(v, "EUR"),
+                    )
+                  : "Net worth over time"
+              }
+            >
+              {!settled ? (
+                <Skeleton className="h-full w-full" />
+              ) : chartData.length === 0 ? (
+                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                  No data to chart yet.
+                </div>
+              ) : (
+                <ValueChart
+                  data={chartData}
+                  dataKey="total_eur"
+                  name="Net worth"
+                  estimateKey="estimated_eur"
+                  onScrub={setScrubIndex}
+                />
+              )}
+            </div>
+
+            {/* Range full width on a phone, like Portfolio and Crypto; the sync line and legend
+                go under it there, and beside it from md up. */}
+            <div
+              data-chart-controls
+              className="mt-4 gap-3 md:flex md:items-center md:justify-between"
+            >
+              <SegmentedControl
+                label="Chart range"
+                options={CHART_RANGES.map((r) => ({ value: r, label: r }))}
+                value={range}
+                onChange={setRange}
+              />
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground md:mt-0 md:text-xs">
+                {sync &&
+                  (sync.attention > 0 ? (
+                    // A failing check: the line becomes the way to it.
+                    <Link
+                      to="/settings/overview"
+                      hash="health"
+                      className="inline-flex min-h-6 items-center underline decoration-hairline underline-offset-4 hover:text-foreground"
+                    >
+                      {sync.text} ·{" "}
+                      <span className="ml-1 text-warning">
+                        {sync.attention} {sync.attention === 1 ? "check needs" : "checks need"}{" "}
+                        attention
+                      </span>
+                    </Link>
+                  ) : (
+                    <span>{sync.text}</span>
+                  ))}
+                {chartData.some((p) => p.estimated_eur != null) && (
+                  <LegendDot
+                    color="var(--color-muted-foreground)"
+                    label="Dashed: no data those days"
+                    dashed
+                  />
+                )}
+              </div>
+            </div>
+          </section>
+
+          {!settled ? (
+            <BreakdownSkeleton />
+          ) : (
+            <AllocationChart
+              history={historyQuery.data ?? []}
+              snapshots={snapshots}
+              reconstructed={reconstructedQuery.data ?? []}
+              asOf={scrubbed?.snapshot_date}
+              rangeStart={chartFirst?.snapshot_date}
+              rangeLabel={rangeText}
+              format={(eur) =>
+                rateToEur != null ? formatMoney(eur / rateToEur, currency) : formatMoney(eur, "EUR")
+              }
+            />
+          )}
+        </>
       )}
-      <p className="mt-6 px-1">
-        <Link
-          to="/settings/import"
-          hash="net-worth"
-          className="-my-2.5 inline-flex min-h-11 items-center text-xs text-primary underline-offset-2 hover:underline"
-        >
-          Import past months from a spreadsheet
-        </Link>
-      </p>
     </div>
   );
 }

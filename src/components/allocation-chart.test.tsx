@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 // jsdom has no ResizeObserver; the donut itself is not under test.
 vi.mock("recharts", async (importOriginal) => ({
@@ -38,7 +39,8 @@ describe("AllocationChart", () => {
   it("lists debts as a negative line after the assets", () => {
     render(<AllocationChart history={[]} snapshots={[live(300)]} />);
     expect(screen.getByText("Debts")).toBeInTheDocument();
-    expect(screen.getByText("-€300.00")).toBeInTheDocument();
+    // N8: a real minus, like the hero figure (Intl gives a hyphen).
+    expect(screen.getByText("−€300.00")).toBeInTheDocument();
     // Shares stay of what you hold.
     expect(screen.getByText("40.0%")).toBeInTheDocument();
   });
@@ -51,8 +53,8 @@ describe("AllocationChart", () => {
         snapshots={[{ ...live(), bank_total_eur: -200, total_eur: 400 }]}
       />,
     );
-    expect(screen.getByRole("link", { name: /^Cash/ })).toHaveTextContent("-€200.00");
-    expect(screen.getByRole("link", { name: /^Cash/ })).not.toHaveTextContent("%");
+    expect(screen.getByRole("button", { name: /^Cash/ })).toHaveTextContent("−€200.00");
+    expect(screen.getByRole("button", { name: /^Cash/ })).not.toHaveTextContent("%");
     expect(screen.getByText("100.0%")).toBeInTheDocument(); // Stocks: all that is held
   });
 
@@ -61,14 +63,82 @@ describe("AllocationChart", () => {
     expect(screen.queryByText("Debts")).not.toBeInTheDocument();
   });
 
-  // protects=each breakdown row leads to the page behind its number; fails_when=rows go nowhere
-  it("links each class to its page and debts to accounts", () => {
+  // Net Worth audit N4: a row tap switched tab (Stocks → Investing) with no way back. It now opens
+  // the class in a sheet on this page; the sheet's link is the way to the page behind it.
+  // fails_when=a row navigates away directly, or its sheet has no way on to its page
+  it.each([
+    [/^Stocks/, "Stocks", "Open Portfolio", "/portfolio"],
+    [/^Crypto/, "Crypto", "Open Crypto", "/crypto"],
+    [/^Cash/, "Cash", "Open Accounts", "/accounts"],
+    [/^Debts/, "Debts", "Open Accounts", "/accounts"],
+  ])("opens %s in a sheet with a link on to its page", async (row, title, link, href) => {
     render(<AllocationChart history={[]} snapshots={[{ ...live(300), crypto_total_eur: 50 }]} />);
-    const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
-    expect(href(/^Stocks/)).toBe("/portfolio");
-    expect(href(/^Crypto/)).toBe("/crypto");
-    expect(href(/^Cash/)).toBe("/accounts");
-    expect(href(/^Debts/)).toBe("/accounts");
+    expect(screen.queryByRole("link")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: row }));
+    const sheet = await screen.findByRole("dialog", { name: title });
+    expect(
+      within(sheet)
+        .getByRole("link", { name: new RegExp(link) })
+        .getAttribute("href"),
+    ).toBe(href);
+  });
+
+  // fails_when=the sheet doesn't say the class's value, share and change over the chart's range
+  it("shows the value, share and change over the chart range in the sheet", async () => {
+    const start = { ...live(), snapshot_date: "2026-01-01", portfolio_total_eur: 500 };
+    render(
+      <AllocationChart
+        history={[]}
+        snapshots={[start, live()]}
+        rangeStart="2026-01-01"
+        rangeLabel="Year to date"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Stocks/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Stocks" });
+    expect(within(sheet).getByText("€600.00")).toBeInTheDocument();
+    expect(within(sheet).getByText("60.0%")).toBeInTheDocument();
+    expect(within(sheet).getByText("Year to date")).toBeInTheDocument();
+    expect(within(sheet).getByText("+€100.00")).toBeInTheDocument();
+  });
+
+  it("writes a fall over the range with a real minus", async () => {
+    const start = { ...live(), snapshot_date: "2026-01-01", bank_total_eur: 450 };
+    render(
+      <AllocationChart
+        history={[]}
+        snapshots={[start, live()]}
+        rangeStart="2026-01-01"
+        rangeLabel="Year to date"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Cash/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Cash" });
+    expect(within(sheet).getByText("−€50.00")).toBeInTheDocument();
+  });
+
+  it("leaves the change out when the range starts before any breakdown", async () => {
+    render(
+      <AllocationChart
+        history={[]}
+        snapshots={[live()]}
+        rangeStart="2020-01-01"
+        rangeLabel="All time"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Stocks/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Stocks" });
+    expect(within(sheet).queryByText("All time")).toBeNull();
+  });
+
+  // N6: "Section titles sit above the list" (DESIGN.md), like Portfolio. N11: on desktop the list
+  // is capped so label and value stay a pair beside the donut.
+  // fails_when=the title moves back inside the card, or the list runs the card's full width
+  it("titles the section above its card and caps the list width", () => {
+    render(<AllocationChart history={[]} snapshots={[live()]} />);
+    const title = screen.getByRole("heading", { name: "Breakdown" });
+    expect(title.closest(".bg-card")).toBeNull();
+    expect(screen.getByRole("list").className).toContain("sm:max-w-md");
   });
 
   it("leaves the unallocated row unlinked", () => {
@@ -91,6 +161,7 @@ describe("AllocationChart", () => {
     );
     expect(screen.getByText("Unallocated")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   // Issue #148: a scrubbed day before the first row showed today's breakdown. polish-4 U5: showing
