@@ -1,5 +1,37 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+// Filters each table was read with, and the rows it answers.
+const calls: Array<{ table: string; filters: Array<string> }> = [];
+let bankRows: Array<Record<string, unknown>> = [];
+let shareRows: Array<Record<string, unknown>> = [];
+let failBank = false;
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    from: (table: string) => {
+      const call = { table, filters: [] as Array<string> };
+      calls.push(call);
+      let paged = false;
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "order"]) q[m] = () => q;
+      for (const m of ["eq", "is", "gte", "lt", "in"])
+        q[m] = (c: string, v: unknown) => (call.filters.push(`${m}:${c}:${String(v)}`), q);
+      q["range"] = (from: number) => ((paged = from > 0), q);
+      q["then"] = (resolve: (v: unknown) => void) =>
+        resolve(
+          table === "v_transactions_eur" && failBank
+            ? { data: null, error: { message: "boom" } }
+            : {
+                data: paged ? [] : table === "v_splitwise_eur" ? shareRows : bankRows,
+                error: null,
+              },
+        );
+      return q;
+    },
+  },
+}));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -7,12 +39,18 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     children,
     search,
     className,
+    resetScroll,
   }: {
     children: React.ReactNode;
     search: Record<string, string>;
     className?: string;
+    resetScroll?: boolean;
   }) => (
-    <a href={`/transactions?${new URLSearchParams(search)}`} className={className}>
+    <a
+      href={`/transactions?${new URLSearchParams(search)}`}
+      className={className}
+      data-reset-scroll={String(resetScroll ?? true)}
+    >
       {children}
     </a>
   ),
@@ -22,25 +60,39 @@ import { CategoryRow } from "./category-row";
 
 const renderRow = (category: string) =>
   render(
-    <ul>
-      <CategoryRow category={category} total={801.96} share="58%" month={new Date(2026, 9, 1)} />
-    </ul>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ul>
+        <CategoryRow category={category} total={801.96} share="58%" month={new Date(2026, 9, 1)} />
+      </ul>
+    </QueryClientProvider>,
   );
+
+const onPhone = () =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 767px)",
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
 
 // protects=every category row leads to its transactions for the same month;
 // fails_when=the row is a dead end, links to another month, or loses the Uncategorized bucket
 describe("CategoryRow", () => {
   it("says new rows are being sorted when told so", () => {
     render(
-      <ul>
-        <CategoryRow
-          category="Uncategorized"
-          total={1006.97}
-          share="21.6%"
-          month={new Date(2026, 10, 1)}
-          sorting
-        />
-      </ul>,
+      <QueryClientProvider client={new QueryClient()}>
+        <ul>
+          <CategoryRow
+            category="Uncategorized"
+            total={1006.97}
+            share="21.6%"
+            month={new Date(2026, 10, 1)}
+            sorting
+          />
+        </ul>
+      </QueryClientProvider>,
     );
     expect(screen.getByRole("link")).toHaveTextContent("21.6% · Sorting new transactions…");
   });
@@ -65,5 +117,104 @@ describe("CategoryRow", () => {
       "href",
       "/transactions?category=__uncategorized__&month=2026-10",
     );
+  });
+});
+
+// S1 (native feel): on a phone a category drills in on Spending, as Portfolio's holdings do,
+// instead of throwing you onto the Activity tab with no way back.
+describe("CategoryRow on a phone", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    calls.length = 0;
+    bankRows = [];
+    shareRows = [];
+    failBank = false;
+  });
+
+  it("opens a sheet with the category's purchases that month, newest first", async () => {
+    onPhone();
+    bankRows = [
+      {
+        entry_reference: "b1",
+        creditor_name: "AMAZON PAYMENTS EUROPE",
+        booking_date: "2026-10-03",
+        personal_signed_amount_eur: -40,
+        signed_amount_eur: -40,
+      },
+    ];
+    shareRows = [{ id: 7, description: "Dinner", booking_date: "2026-10-09", amount_eur: 25 }];
+    renderRow("Dine Out");
+    const row = screen.getByRole("button", { name: /Dine Out/ });
+    expect(row).toHaveAttribute("aria-haspopup", "dialog");
+    expect(row).toHaveClass("active:bg-accent");
+    expect(calls).toHaveLength(0); // nothing is read until the row is tapped
+    await userEvent.click(row);
+    const sheet = await screen.findByRole("dialog", { name: "Dine Out" });
+    await within(sheet).findByText("Dinner");
+    const items = within(sheet)
+      .getAllByRole("link")
+      .filter((a) => a.getAttribute("href")?.includes("highlight"));
+    expect(items.map((a) => a.getAttribute("href"))).toEqual([
+      "/transactions?month=2026-10&highlight=sw%3A7",
+      "/transactions?month=2026-10&highlight=b1",
+    ]);
+    expect(items[1]).toHaveTextContent("Amazon");
+    expect(items[1]).toHaveTextContent("€40.00");
+    expect(items[1]).toHaveAttribute("data-reset-scroll", "false");
+    expect(within(sheet).getByText("€801.96")).toBeInTheDocument();
+    expect(within(sheet).getByRole("link", { name: /Open in Activity/ })).toHaveAttribute(
+      "href",
+      "/transactions?category=Dine+Out&month=2026-10",
+    );
+    const bank = calls.find((c) => c.table === "v_transactions_eur")!;
+    expect(bank.filters).toEqual(
+      expect.arrayContaining([
+        "eq:flow_type:spend",
+        "lt:personal_signed_amount_eur:0",
+        "eq:category:Dine Out",
+        "gte:booking_date:2026-10-01",
+        "lt:booking_date:2026-11-01",
+      ]),
+    );
+    expect(calls.find((c) => c.table === "v_splitwise_eur")!.filters).toEqual(
+      expect.arrayContaining(["eq:category:Dine Out", "gte:booking_date:2026-10-01"]),
+    );
+  });
+
+  it("reads Uncategorized as rows without a category", async () => {
+    onPhone();
+    renderRow("Uncategorized");
+    await userEvent.click(screen.getByRole("button", { name: /Uncategorized/ }));
+    await screen.findByRole("dialog", { name: "Uncategorized" });
+    await screen.findByText(/imported/);
+    for (const c of calls) {
+      expect(c.filters).toContain("is:category:null");
+      expect(c.filters.some((f) => f.startsWith("eq:category"))).toBe(false);
+    }
+  });
+
+  // A month brought in from a spreadsheet has a total but no single purchases.
+  it("explains a total without purchases", async () => {
+    onPhone();
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    expect(
+      await screen.findByText("No single purchases: this total was imported from a spreadsheet."),
+    ).toBeInTheDocument();
+  });
+
+  it("says when the purchases can't load", async () => {
+    onPhone();
+    failBank = true;
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+    expect(screen.queryByText(/imported/)).toBeNull();
+  });
+
+  it("stays a link to Activity on a desktop", () => {
+    renderRow("Housing");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("link")).toHaveClass("active:bg-accent");
   });
 });
