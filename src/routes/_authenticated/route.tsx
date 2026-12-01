@@ -286,13 +286,15 @@ function AuthenticatedLayout() {
   useEffect(() => {
     if (wasInSettings.current === inSettings) return;
     wasInSettings.current = inSettings;
+    // A hidden sidebar is inert: no menu link to land on (the next Tab reaches Show).
+    if (sidebarHidden) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     const links = sidebar.current?.querySelectorAll<HTMLElement>("nav a");
     (
       [...(links ?? [])].find((a) => a.getAttribute("aria-current") === "page") ?? links?.[0]
     )?.focus();
-  }, [inSettings]);
+  }, [inSettings, sidebarHidden]);
   // Phone Back (top bar and edge swipe) on any page that isn't a tab: the previous page when the
   // app has one, else the page's parent (Settings comes back to the last app page).
   const router = useRouter();

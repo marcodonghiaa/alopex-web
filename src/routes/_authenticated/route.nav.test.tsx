@@ -900,6 +900,27 @@ describe("desktop sidebar toggle", () => {
     }
   });
 
+  // polish-1 #12: fails_when=opening Settings puts focus on a link in the hidden (inert) sidebar
+  it("keeps focus out of the hidden sidebar when entering Settings", () => {
+    rows.current = [];
+    path.current = "/budgets";
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    const { rerender } = renderLayout();
+    try {
+      (document.activeElement as HTMLElement | null)?.blur();
+      path.current = "/settings/app";
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+      expect(aside()).not.toContainElement(document.activeElement as HTMLElement);
+    } finally {
+      path.current = "/";
+      localStorage.clear();
+    }
+  });
+
   it("names the shortcut on the buttons", () => {
     rows.current = [];
     renderLayout();
