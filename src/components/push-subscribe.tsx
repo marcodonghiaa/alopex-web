@@ -124,7 +124,8 @@ export function PushSubscribeButton({ onSubscribed }: { onSubscribed?: () => voi
       if (madeWithOtherKey(existing)) {
         if (Notification.permission !== "granted") return;
         try {
-          await subscribeAndClaim(reg);
+          // subscribe() needs an active worker; the registration alone may not have one yet.
+          await subscribeAndClaim(await navigator.serviceWorker.ready);
           setSubscribed(true);
         } catch (err) {
           console.error("Push renewal after a key change failed:", err);
