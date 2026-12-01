@@ -329,4 +329,40 @@ describe("CategoryRow on a phone", () => {
     flip(true);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  // UX pass: down a long list the title and close button stayed above the fold.
+  it("scrolls only the sheet's body, under a fixed title and close button", async () => {
+    onPhone();
+    renderRow("Housing");
+    await userEvent.click(screen.getByRole("button", { name: /Housing/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Housing" });
+    expect(sheet).toHaveClass("overflow-hidden");
+    const body = sheet.querySelector("[data-sheet-body]")!;
+    expect(body).toHaveClass("overflow-y-auto");
+    expect(body).not.toContainElement(within(sheet).getByRole("heading", { name: "Housing" }));
+    expect(body).not.toContainElement(within(sheet).getByRole("button", { name: "Close" }));
+    expect(body).toContainElement(within(sheet).getByRole("link", { name: /Open in Activity/ }));
+  });
+
+  it("edges the desktop side sheet with a hairline", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { SpendSheet } = await import("./spend-sheet");
+    render(
+      <SpendSheet
+        open
+        onOpenChange={() => {}}
+        category="Housing"
+        caption="1 purchase"
+        total={10}
+        month={new Date(2026, 9, 1)}
+        purchases={[]}
+      />,
+    );
+    expect(screen.getByRole("dialog")).toHaveClass("border-l");
+  });
 });
