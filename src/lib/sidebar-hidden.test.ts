@@ -3,8 +3,10 @@ import { act, renderHook } from "@testing-library/react";
 import {
   SIDEBAR_HIDDEN_KEY,
   isSidebarHidden,
+  isSidebarShortcut,
   setSidebarHidden,
   useSidebarHidden,
+  useSidebarShortcut,
 } from "./sidebar-hidden";
 
 describe("sidebar hidden store", () => {
@@ -63,5 +65,51 @@ describe("sidebar hidden store", () => {
     expect(result.current).toBe(false);
     act(() => setSidebarHidden(true));
     expect(result.current).toBe(true);
+  });
+});
+
+// polish-1 #2: the shortcut is a pure check, testable without rendering the whole layout.
+describe("isSidebarShortcut", () => {
+  const key = (init: KeyboardEventInit, target?: Element) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, ...init });
+    if (target) Object.defineProperty(e, "target", { value: target });
+    return e;
+  };
+
+  it("matches Cmd+B and Ctrl+B, either case", () => {
+    expect(isSidebarShortcut(key({ key: "b", metaKey: true }))).toBe(true);
+    expect(isSidebarShortcut(key({ key: "B", ctrlKey: true }))).toBe(true);
+  });
+
+  it("ignores plain B and B with Shift or Alt", () => {
+    expect(isSidebarShortcut(key({ key: "b" }))).toBe(false);
+    expect(isSidebarShortcut(key({ key: "b", metaKey: true, shiftKey: true }))).toBe(false);
+    expect(isSidebarShortcut(key({ key: "b", ctrlKey: true, altKey: true }))).toBe(false);
+  });
+
+  it("leaves Cmd/Ctrl+B to text fields (bold, editors)", () => {
+    for (const tag of ["input", "textarea", "select"]) {
+      const el = document.createElement(tag);
+      expect(isSidebarShortcut(key({ key: "b", metaKey: true }, el))).toBe(false);
+    }
+    const editable = document.createElement("div");
+    Object.defineProperty(editable, "isContentEditable", { value: true });
+    expect(isSidebarShortcut(key({ key: "b", ctrlKey: true }, editable))).toBe(false);
+  });
+});
+
+describe("useSidebarShortcut", () => {
+  it("calls back on the shortcut and stops the browser's own Ctrl+B", () => {
+    const onToggle = vi.fn();
+    const { unmount } = renderHook(() => useSidebarShortcut(onToggle));
+    const e = new KeyboardEvent("keydown", { key: "b", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(e);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ctrlKey: true }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    unmount();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });

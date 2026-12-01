@@ -7,7 +7,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LogOut,
   Download,
@@ -41,7 +41,12 @@ import { useRecurringStreams } from "@/lib/use-recurring-streams";
 import { useQuery } from "@tanstack/react-query";
 import { fetchReviewCount, REVIEW_COUNT_KEY } from "@/lib/splitwise-sync";
 import { useHiddenPages } from "@/lib/hidden-pages";
-import { isSidebarHidden, setSidebarHidden, useSidebarHidden } from "@/lib/sidebar-hidden";
+import {
+  isSidebarHidden,
+  setSidebarHidden,
+  useSidebarHidden,
+  useSidebarShortcut,
+} from "@/lib/sidebar-hidden";
 import { useEdgeSwipeBack } from "@/components/ui/edge-swipe-back";
 import {
   isSettingsPath,
@@ -201,18 +206,11 @@ const SHEET_ROW =
   "flex min-h-11 items-center gap-3 px-4 py-2.5 text-left text-[0.9375rem] text-foreground active:bg-accent";
 const SHEET_ROW_ACTIVE = `${SHEET_ROW} bg-accent font-medium`;
 
-// Desktop sidebar hide/show: Cmd+B (Mac) or Ctrl+B, as in most editors. Not while typing.
+// Desktop sidebar hide/show (shortcut: see isSidebarShortcut).
 const SIDEBAR_ID = "app-sidebar";
 const SIDEBAR_SHORTCUT = "Meta+B Control+B";
 const SIDEBAR_TOGGLE =
   "flex size-8 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground";
-function isSidebarShortcut(e: KeyboardEvent) {
-  if (e.key.toLowerCase() !== "b" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
-    return false;
-  }
-  const t = e.target as HTMLElement | null;
-  return !(t?.isContentEditable || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
-}
 
 type AppPage = { to: string; search: object };
 const LAST_APP_PAGE = "alopex.lastAppPage";
@@ -266,24 +264,15 @@ function AuthenticatedLayout() {
   const sidebar = useRef<HTMLElement>(null);
   // Hidden sidebar: slid away and inert (out of Tab and screen readers); the page takes the room.
   const sidebarHidden = useSidebarHidden();
-  const toggleSidebar = useCallback(() => setSidebarHidden(!isSidebarHidden()), []);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const sidebarToggled = useRef(false);
-  const toggleSidebarFromUser = () => {
+  // Pressed by the user (button or shortcut): focus follows to the twin button.
+  const toggleSidebar = () => {
     sidebarToggled.current = true;
-    toggleSidebar();
+    setSidebarHidden(!isSidebarHidden());
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isSidebarShortcut(e)) return;
-      e.preventDefault();
-      sidebarToggled.current = true;
-      toggleSidebar();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar]);
+  useSidebarShortcut(toggleSidebar);
   // The button you pressed swaps for its twin: focus follows, unless you were elsewhere on the page
   // (a shortcut pressed while reading a table leaves focus where it was).
   useEffect(() => {
@@ -436,7 +425,7 @@ function AuthenticatedLayout() {
             <button
               ref={hideButton}
               type="button"
-              onClick={toggleSidebarFromUser}
+              onClick={toggleSidebar}
               aria-label="Hide sidebar"
               aria-expanded="true"
               aria-controls={SIDEBAR_ID}
@@ -512,7 +501,7 @@ function AuthenticatedLayout() {
         <button
           ref={showButton}
           type="button"
-          onClick={toggleSidebarFromUser}
+          onClick={toggleSidebar}
           aria-label="Show sidebar"
           aria-expanded="false"
           aria-controls={SIDEBAR_ID}

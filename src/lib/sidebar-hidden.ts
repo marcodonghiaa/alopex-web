@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** This browser's choice to hide the desktop sidebar. A device layout, so sign-out keeps it. */
 export const SIDEBAR_HIDDEN_KEY = "alopex.sidebarHidden";
@@ -44,4 +44,28 @@ function subscribe(listener: () => void) {
 /** Whether the desktop sidebar is hidden, re-rendering when this or another tab changes it. */
 export function useSidebarHidden(): boolean {
   return useSyncExternalStore(subscribe, isSidebarHidden, () => false);
+}
+
+/** Cmd+B (Mac) or Ctrl+B, as in most editors. Not while typing: text fields keep it (bold). */
+export function isSidebarShortcut(e: KeyboardEvent): boolean {
+  if (e.key.toLowerCase() !== "b" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) {
+    return false;
+  }
+  const t = e.target as HTMLElement | null;
+  return !(t?.isContentEditable || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
+}
+
+/** Calls `onToggle` on the sidebar shortcut, instead of the browser's own Ctrl+B. */
+export function useSidebarShortcut(onToggle: () => void): void {
+  const latest = useRef(onToggle);
+  latest.current = onToggle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSidebarShortcut(e)) return;
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }
