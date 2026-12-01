@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -36,15 +36,33 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { CategoriesSection } from "./categories-section";
 
-function renderSection() {
+// `phoneBar`: the phone top bar's action slot, which PhoneBarAction portals the "+" into.
+function renderSection({ phoneBar = false } = {}) {
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
+      {phoneBar && <div id="phone-bar-action" />}
       <CategoriesSection />
     </QueryClientProvider>,
   );
 }
+// The media queries that match; any other doesn't (setup.ts's default: desktop, mouse).
+const realMatchMedia = window.matchMedia;
+function media(matching: string[]) {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: matching.includes(query),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }) as unknown as MediaQueryList;
+}
+const WIDE = "(min-width: 768px)";
+const TOUCH = "(pointer: coarse)";
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
 const row = async (name: string) =>
   (await screen.findByText(name, { selector: "li span" })).closest("li")!;
 
@@ -76,7 +94,7 @@ describe("CategoriesSection", () => {
     expect((await row("Gym")).querySelector("[data-icon='fitness']")).not.toBeNull();
     expect((await row("Groceries")).querySelector("[data-icon='groceries']")).not.toBeNull();
     // No icon picked: its first letter.
-    expect((await row("Holiday")).querySelector("svg")).toBeNull();
+    expect((await row("Holiday")).querySelector("[data-icon]")).toBeNull();
     expect(within(await row("Holiday")).getByText("H")).toBeInTheDocument();
   });
 
@@ -195,25 +213,127 @@ describe("CategoriesSection", () => {
   it("built-in categories can't be deleted, Transfer and Income can't be renamed or hidden", async () => {
     renderSection();
     const transfer = await row("Transfer");
-    expect(within(transfer).queryByRole("button", { name: "Hide" })).toBeNull();
     fireEvent.click(await within(transfer).findByRole("button", { name: "Edit Transfer" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Name")).toBeDisabled();
+    expect(within(dialog).queryByRole("switch")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Delete…" })).toBeNull();
   });
 
-  it("hides a built-in category, and shows a hidden one again", async () => {
+  it("hides a built-in category from its editor, and shows a hidden one again", async () => {
     renderSection();
-    fireEvent.click(within(await row("Shopping")).getByRole("button", { name: "Hide" }));
-    await waitFor(() =>
-      expect(upsert).toHaveBeenCalledWith({ name: "Shopping", hidden: true }, undefined),
+    fireEvent.click(
+      await within(await row("Shopping")).findByRole("button", { name: "Edit Shopping" }),
     );
-    // H136: Show deleted the row, wiping a custom icon and colour; it only unhides it now.
-    fireEvent.click(within(await row("Taxes")).getByRole("button", { name: "Show" }));
+    let dialog = await screen.findByRole("dialog");
+    const show = within(dialog).getByRole("switch", { name: "Show in pickers" });
+    expect(show).toBeChecked();
+    fireEvent.click(show);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(upsert).toHaveBeenCalledWith({ name: "Taxes", hidden: false }, undefined),
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Shopping", hidden: true }),
+        { onConflict: "user_id,name" },
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // H136: Show deleted the row, wiping a custom icon and colour; it only unhides it now.
+    fireEvent.click(within(await row("Taxes")).getByRole("button", { name: "Edit Taxes" }));
+    dialog = await screen.findByRole("dialog");
+    const showTaxes = within(dialog).getByRole("switch", { name: "Show in pickers" });
+    expect(showTaxes).not.toBeChecked();
+    fireEvent.click(showTaxes);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Taxes", hidden: false }),
+        { onConflict: "user_id,name" },
+      ),
     );
     expect(del).not.toHaveBeenCalled();
+  });
+
+  it("each row is one button that opens its editor", async () => {
+    renderSection();
+    const gym = await row("Gym");
+    // No Hide/Show/Edit text buttons on the row any more: the whole row drills in.
+    expect(within(gym).getAllByRole("button")).toHaveLength(1);
+    expect(within(await row("Shopping")).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(gym).getByRole("button", { name: "Edit Gym" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Gym");
+    // Your own categories are deleted, not hidden.
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+  });
+
+  it("marks a hidden category with a Hidden value, not a strike-through", async () => {
+    renderSection();
+    const taxes = await row("Taxes");
+    expect(await within(taxes).findByText("Hidden")).toBeInTheDocument();
+    expect(taxes.querySelector(".line-through")).toBeNull();
+    expect(within(await row("Shopping")).queryByText("Hidden")).toBeNull();
+  });
+
+  it("desktop: edits in a centred dialog, added from the inline field", async () => {
+    media([WIDE]);
+    renderSection();
+    fireEvent.click(await within(await row("Gym")).findByRole("button", { name: "Edit Gym" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).not.toHaveClass("rounded-t-xl");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // Keyboard and mouse: the name is ready to type in.
+    expect(within(dialog).getByLabelText("Name")).toHaveFocus();
+  });
+
+  it("touch: opening the editor doesn't bring the keyboard up over the icons", async () => {
+    // A tablet: wide enough for the dialog, whose first field would take focus.
+    media([WIDE, TOUCH]);
+    renderSection();
+    fireEvent.click(await within(await row("Gym")).findByRole("button", { name: "Edit Gym" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Name")).not.toHaveFocus();
+    expect(dialog).toHaveFocus();
+  });
+
+  it("phone: edits in a bottom sheet, and + in the top bar starts a new category", async () => {
+    media([TOUCH]);
+    renderSection({ phoneBar: true });
+    // The inline field is desktop only once the editor can add (it opens from + instead).
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "New category" }).closest("form")).toHaveClass(
+        "max-md:hidden",
+      ),
+    );
+    fireEvent.click(await within(await row("Gym")).findByRole("button", { name: "Edit Gym" }));
+    let sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveClass("rounded-t-xl");
+    expect(within(sheet).getByLabelText("Name")).not.toHaveFocus();
+    expect(within(sheet).getByLabelText("Name")).toHaveAttribute("autocapitalize", "words");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "New category" }));
+    sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { name: "New category" })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Name")).toHaveValue("");
+    fireEvent.change(within(sheet).getByLabelText("Name"), { target: { value: "Pets" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(insert).toHaveBeenCalledWith({ name: "Pets", icon: null, color: null }),
+    );
+  });
+
+  it("phone: Delete… sits under Save in the sheet", async () => {
+    renderSection();
+    fireEvent.click(
+      await within(await row("Holiday")).findByRole("button", { name: "Edit Holiday" }),
+    );
+    const sheet = await screen.findByRole("dialog");
+    const buttons = within(sheet)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(buttons.indexOf("Delete…")).toBeGreaterThan(buttons.indexOf("Save"));
+    expect(buttons).not.toContain("Cancel");
   });
 
   it("refuses a name already in the list", async () => {
@@ -231,6 +351,8 @@ describe("CategoriesSection", () => {
     renderSection();
     expect(await screen.findByText(/Icons, colours and moving transactions/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    // No editor to add from on a phone: the inline field stays everywhere.
+    expect(screen.getByLabelText("New category").closest("form")).not.toHaveClass("max-md:hidden");
     fireEvent.change(screen.getByLabelText("New category"), { target: { value: "Pets" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() =>
