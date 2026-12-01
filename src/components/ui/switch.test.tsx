@@ -9,7 +9,7 @@ const track = () => screen.getByRole("switch").nextElementSibling!;
 describe("Switch", () => {
   it("is ink when on, never the gain green", () => {
     render(<Switch aria-label="x" defaultChecked />);
-    expect(track()).toHaveClass("peer-checked:bg-primary");
+    expect(track()).toHaveClass("peer-checked:bg-(--switch-on)");
     expect(track().className).not.toMatch(/positive/);
   });
 
@@ -23,7 +23,7 @@ describe("Switch", () => {
 
   it("draws the off track dark enough to see on a white row", () => {
     render(<Switch aria-label="x" />);
-    expect(track()).toHaveClass("bg-foreground/45");
+    expect(track()).toHaveClass("bg-(--switch-off)");
   });
 
   it("drops its slide under reduced motion", () => {
