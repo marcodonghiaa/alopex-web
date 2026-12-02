@@ -75,7 +75,10 @@ const sheetVariants = cva(
 interface SheetContentProps
   extends
     React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {}
+    VariantProps<typeof sheetVariants> {
+  /** The sheet won't close now (a save is running): the X says so instead of doing nothing. */
+  closeDisabled?: boolean;
+}
 
 // Mounted only while the sheet is on screen: SheetContent itself renders even when closed.
 function OnScreen({ side, opener }: { side: Side; opener: React.RefObject<Element | null> }) {
@@ -108,7 +111,15 @@ const SheetContent = React.forwardRef<
   SheetContentProps
 >(
   (
-    { side = "right", className, children, onPointerDownOutside, onCloseAutoFocus, ...props },
+    {
+      side = "right",
+      className,
+      children,
+      onPointerDownOutside,
+      onCloseAutoFocus,
+      closeDisabled,
+      ...props
+    },
     ref,
   ) => {
     const opener = React.useRef<Element | null>(null);
@@ -141,7 +152,11 @@ const SheetContent = React.forwardRef<
           {side === "bottom" && <SwipeDown sheet={sheet} close={close} />}
           <SheetPrimitive.Close
             ref={close}
-            className="absolute right-1 top-1 z-10 flex size-11 items-center justify-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary"
+            aria-disabled={closeDisabled || undefined}
+            className={cn(
+              "absolute right-1 top-1 z-10 flex size-11 items-center justify-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary",
+              closeDisabled && "cursor-default opacity-30 hover:opacity-30",
+            )}
           >
             <X className="h-4 w-4" />
             <span className="sr-only">Close</span>

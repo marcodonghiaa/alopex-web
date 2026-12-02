@@ -342,6 +342,7 @@ function Frame({
       <SheetContent
         side="bottom"
         onOpenAutoFocus={noKeyboardOnTouch}
+        closeDisabled={busy}
         className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-xl border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11"
       >
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
