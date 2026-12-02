@@ -1704,3 +1704,35 @@ describe("fake client: move_category", () => {
     expect((await move(c, "Pets", " ")).error?.message).toMatch(/Pick/);
   });
 });
+
+describe("fake client: net_worth_series", () => {
+  // protects=the demo's Net Worth page loads with the one-request series like a real backend;
+  // fails_when=the fake client has no net_worth_series and the demo shows an error or no chart
+  it("returns the three sources oldest first, with the columns the SQL function returns", async () => {
+    const c = fresh();
+    const rpc = c.rpc as unknown as (f: string) => PromiseLike<{
+      data: {
+        live: Array<Record<string, unknown>>;
+        history: Array<unknown>;
+        reconstructed: Array<unknown>;
+      };
+      error: unknown;
+    }>;
+    const { data, error } = await rpc("net_worth_series");
+    expect(error).toBeNull();
+    const { data: daily } = await c.from("v_net_worth_daily").select("snapshot_date");
+    expect(data.live).toHaveLength(daily!.length);
+    const dates = data.live.map((r) => r["snapshot_date"] as string);
+    expect(dates).toEqual([...dates].sort());
+    expect(Object.keys(data.live[0]!).sort()).toEqual([
+      "bank_total_eur",
+      "crypto_total_eur",
+      "liabilities_eur",
+      "portfolio_bonds_eur",
+      "portfolio_total_eur",
+      "snapshot_date",
+      "total_eur",
+    ]);
+    expect(data.history.length + data.reconstructed.length).toBeGreaterThan(0);
+  });
+});

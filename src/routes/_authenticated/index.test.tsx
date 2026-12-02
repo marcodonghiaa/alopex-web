@@ -29,6 +29,8 @@ const SNAPSHOT = {
 };
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    // A backend without net_worth_series: the page falls back to the three paged reads below.
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "missing" } }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "limit", "in"]) q[m] = () => q;
@@ -410,5 +412,17 @@ describe("Net worth page: one reveal", () => {
     renderPage();
     expect(await screen.findByText("Breakdown")).toBeTruthy();
     expect(screen.queryByLabelText("Loading breakdown")).toBeNull();
+  });
+});
+
+describe("Net worth page loader", () => {
+  // protects=the net worth request starts while the page's code loads; fails_when=the loader is
+  // dropped and the request waits for the page to render
+  it("starts the net worth request before the page renders", async () => {
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue();
+    const loader = Route.options.loader as (a: { context: { queryClient: QueryClient } }) => void;
+    loader({ context: { queryClient } });
+    expect(prefetch).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["net-worth"] }));
   });
 });

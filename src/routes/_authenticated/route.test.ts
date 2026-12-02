@@ -17,8 +17,12 @@ vi.mock("@/lib/demo/mode", async (importOriginal) => ({
   isDemoMode: () => demo.on,
 }));
 
+import { QueryClient } from "@tanstack/react-query";
 import { Route } from "./route";
 import { withSavedHash } from "@/lib/next-url";
+import { DEVICE_KEY, NET_WORTH_KEY } from "@/lib/net-worth-queries";
+
+let queryClient = new QueryClient();
 
 const beforeLoad = (
   location: { pathname: string; searchStr: string; hash?: string } = {
@@ -26,12 +30,19 @@ const beforeLoad = (
     searchStr: "",
   },
 ) =>
-  (Route.options.beforeLoad as (args: { location: typeof location }) => Promise<unknown>)({
+  (
+    Route.options.beforeLoad as (args: {
+      location: typeof location;
+      context: { queryClient: QueryClient };
+    }) => Promise<unknown>
+  )({
     location,
+    context: { queryClient },
   });
 
 describe("authenticated layout guard", () => {
   beforeEach(() => {
+    queryClient = new QueryClient();
     getSession.mockReset();
     getUser.mockReset();
     aal.mockReset().mockResolvedValue({
@@ -61,6 +72,21 @@ describe("authenticated layout guard", () => {
     getSession.mockResolvedValue({ data: { session: { user: { id: "u1" } } }, error: null });
     await expect(beforeLoad()).resolves.toEqual({ user: { id: "u1" } });
     expect(getUser).not.toHaveBeenCalled();
+  });
+
+  // protects=a reopened app shows the last net worth at once; fails_when=the shell stops priming
+  // the query cache from what this device saved for the signed-in user
+  it("shows the net worth this device saved for the signed-in user", async () => {
+    const series = {
+      live: [{ snapshot_date: "2026-11-30", total_eur: 5 }],
+      history: [],
+      reconstructed: [],
+    };
+    localStorage.setItem(DEVICE_KEY, JSON.stringify({ user: "u1", at: 1, series }));
+    getSession.mockResolvedValue({ data: { session: { user: { id: "u1" } } }, error: null });
+    await beforeLoad();
+    expect(queryClient.getQueryData(NET_WORTH_KEY)).toEqual(series);
+    localStorage.removeItem(DEVICE_KEY);
   });
 
   // H114: a recovery link that lands on the dashboard (Supabase falls back to the Site URL) must

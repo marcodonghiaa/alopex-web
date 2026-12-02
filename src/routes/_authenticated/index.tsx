@@ -11,7 +11,7 @@ import { formatDay } from "@/lib/date";
 import { ValueChart } from "@/components/value-chart";
 import { SegmentedControl } from "@/components/segmented-control";
 import { CHART_RANGES, RANGE_LABEL, chartPoints, inRange, type ChartRange } from "@/lib/net-worth";
-import { useNetWorthSources } from "@/lib/net-worth-queries";
+import { netWorthQuery, useNetWorthSources } from "@/lib/net-worth-queries";
 import { TONE_TEXT, toneOf } from "@/lib/tone";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/empty-state";
@@ -43,6 +43,10 @@ export const Route = createFileRoute("/_authenticated/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  // Start the request as the page's code loads (or a finger lands on its tab), not after it renders.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(netWorthQuery);
+  },
   component: NetWorthPage,
 });
 
@@ -196,8 +200,9 @@ function NetWorthPage() {
   const latest = snapshots.at(-1);
   const sync = useSyncStatus();
 
-  // These feed the chart history and other currencies; say so when one fails.
-  const extraError = [historyQuery, reconstructedQuery, fxQuery].find((q) => q.isError)?.error;
+  // The three sources are one request, so its failure is the alert below; the rates feed the
+  // other currencies, say so when they fail.
+  const extraError = fxQuery.isError ? fxQuery.error : undefined;
 
   const rateToEur = useMemo(() => {
     if (currency === "EUR") return 1;

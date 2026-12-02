@@ -45,7 +45,7 @@ describe("AccountMenu", () => {
         p_type: "credit_card",
       }),
     );
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth-daily"] }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth"] }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["bank-accounts-latest"] });
   });
 
@@ -151,7 +151,7 @@ describe("AccountMenu delete", () => {
     await waitFor(() =>
       expect(rpc).toHaveBeenCalledWith("delete_manual_debt", { p_account: "u2" }),
     );
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth-daily"] }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth"] }));
   });
 
   it("can be cancelled, and shows the server's error", async () => {
@@ -192,7 +192,7 @@ describe("AddDebt", () => {
         p_currency: "GBP",
       }),
     );
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth-daily"] }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth"] }));
   });
 
   it("left-open #1 a new debt with an unclear amount like 1,250 says why", () => {

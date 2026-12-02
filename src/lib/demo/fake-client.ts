@@ -879,6 +879,44 @@ class Store {
   }
 }
 
+// net_worth_series(): the three Net Worth sources in date order, with the columns the SQL returns.
+function demoNetWorthSeries(db: Record<string, Array<Row>>) {
+  const pick = (table: string, cols: Array<string>) =>
+    [...(db[table] ?? [])]
+      .sort((a, b) => String(a["snapshot_date"]).localeCompare(String(b["snapshot_date"])))
+      .map((r) =>
+        Object.fromEntries(cols.map((c) => [c, r[c] ?? (c === "snapshot_date" ? r[c] : 0)])),
+      );
+  return {
+    live: pick("v_net_worth_daily", [
+      "snapshot_date",
+      "total_eur",
+      "bank_total_eur",
+      "portfolio_total_eur",
+      "crypto_total_eur",
+      "portfolio_bonds_eur",
+      "liabilities_eur",
+    ]),
+    history: pick("net_worth_history", [
+      "snapshot_date",
+      "stocks_eur",
+      "bonds_eur",
+      "crypto_eur",
+      "cash_eur",
+      "other_eur",
+      "liabilities_eur",
+      "total_eur",
+    ]),
+    reconstructed: pick("net_worth_reconstructed", [
+      "snapshot_date",
+      "stocks_eur",
+      "bonds_eur",
+      "cash_eur",
+      "crypto_eur",
+    ]),
+  };
+}
+
 class Query implements PromiseLike<Result> {
   private filters: Array<Filter> = [];
   private sorts: Array<{ col: string; asc: boolean }> = [];
@@ -1197,74 +1235,76 @@ export function createFakeClient(now: Date = new Date()): SupabaseClient<Databas
   const client = {
     from: (table: string) => new Query(store, table),
     rpc: async (fn: string, args: Record<string, unknown> = {}) =>
-      fn === "move_category"
-        ? store.moveCategory(args["p_from"], args["p_to"])
-        : fn === "payback_candidates"
-          ? store.paybackCandidates(args["p_days"])
-          : fn === "record_payback"
-            ? store.recordPayback(args)
-            : fn === "undo_payback"
-              ? store.undoPayback(args)
-              : fn === "holding_performance"
-                ? {
-                    data: demoHoldingPerformance(store.db, args["p_from"] as string | undefined),
-                    error: null,
-                  }
-                : fn === "rename_merchant"
+      fn === "net_worth_series"
+        ? { data: demoNetWorthSeries(store.db), error: null }
+        : fn === "move_category"
+          ? store.moveCategory(args["p_from"], args["p_to"])
+          : fn === "payback_candidates"
+            ? store.paybackCandidates(args["p_days"])
+            : fn === "record_payback"
+              ? store.recordPayback(args)
+              : fn === "undo_payback"
+                ? store.undoPayback(args)
+                : fn === "holding_performance"
                   ? {
-                      data: store.renameMerchant(
-                        args["p_entry_reference"] as string,
-                        args["p_account_uid"],
-                        (args["p_name"] as string | null) ?? null,
-                        args["p_only_this"] === true,
-                      ),
+                      data: demoHoldingPerformance(store.db, args["p_from"] as string | undefined),
                       error: null,
                     }
-                  : fn === "resolve_transfer_pair"
-                    ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
-                    : fn === "stream_action"
-                      ? store.streamAction(
-                          args["p_stream"],
-                          args["p_action"],
-                          args["p_args"] as Row,
-                        )
-                      : fn === "add_manual_transaction"
-                        ? store.addManualTransaction(args)
-                        : fn === "set_account_type"
-                          ? store.setAccountType(args["p_account"], args["p_type"] ?? null)
-                          : fn === "add_manual_debt"
-                            ? store.addManualDebt(args)
-                            : fn === "set_manual_balance"
-                              ? store.setManualBalance(args["p_account"], args["p_amount"])
-                              : fn === "delete_manual_debt"
-                                ? store.deleteManualDebt(args["p_account"])
-                                : fn === "set_holding_quantity"
-                                  ? {
-                                      data: store.setHoldingQuantity(
-                                        args["p_kind"],
-                                        args["p_key"],
-                                        args["p_quantity"],
-                                        args["p_source"],
-                                      ),
-                                      error: null,
-                                    }
-                                  : fn === "delete_holding"
+                  : fn === "rename_merchant"
+                    ? {
+                        data: store.renameMerchant(
+                          args["p_entry_reference"] as string,
+                          args["p_account_uid"],
+                          (args["p_name"] as string | null) ?? null,
+                          args["p_only_this"] === true,
+                        ),
+                        error: null,
+                      }
+                    : fn === "resolve_transfer_pair"
+                      ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
+                      : fn === "stream_action"
+                        ? store.streamAction(
+                            args["p_stream"],
+                            args["p_action"],
+                            args["p_args"] as Row,
+                          )
+                        : fn === "add_manual_transaction"
+                          ? store.addManualTransaction(args)
+                          : fn === "set_account_type"
+                            ? store.setAccountType(args["p_account"], args["p_type"] ?? null)
+                            : fn === "add_manual_debt"
+                              ? store.addManualDebt(args)
+                              : fn === "set_manual_balance"
+                                ? store.setManualBalance(args["p_account"], args["p_amount"])
+                                : fn === "delete_manual_debt"
+                                  ? store.deleteManualDebt(args["p_account"])
+                                  : fn === "set_holding_quantity"
                                     ? {
-                                        data: store.deleteHolding(
+                                        data: store.setHoldingQuantity(
                                           args["p_kind"],
                                           args["p_key"],
+                                          args["p_quantity"],
                                           args["p_source"],
                                         ),
                                         error: null,
                                       }
-                                    : fn === "my_transaction_tags"
+                                    : fn === "delete_holding"
                                       ? {
-                                          data: demoTagCounts(store.db["transactions"] ?? []),
+                                          data: store.deleteHolding(
+                                            args["p_kind"],
+                                            args["p_key"],
+                                            args["p_source"],
+                                          ),
                                           error: null,
                                         }
-                                      : fn === "get_splitwise_connection"
-                                        ? { data: [demoSplitwiseConnection(now)], error: null }
-                                        : { data: null, error: DISABLED },
+                                      : fn === "my_transaction_tags"
+                                        ? {
+                                            data: demoTagCounts(store.db["transactions"] ?? []),
+                                            error: null,
+                                          }
+                                        : fn === "get_splitwise_connection"
+                                          ? { data: [demoSplitwiseConnection(now)], error: null }
+                                          : { data: null, error: DISABLED },
     functions: {
       invoke: async (name: string, opts?: { body?: Record<string, unknown> }) =>
         name === "add-holding"

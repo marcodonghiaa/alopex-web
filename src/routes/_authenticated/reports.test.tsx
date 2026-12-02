@@ -37,6 +37,8 @@ let historyRows: Array<Record<string, unknown>> = [];
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    // A backend without net_worth_series: the three paged reads below.
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "missing" } }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "eq", "gte", "lt", "lte", "is", "in", "not", "range"])

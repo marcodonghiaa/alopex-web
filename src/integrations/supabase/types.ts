@@ -1399,6 +1399,10 @@ export type Database = {
         Args: { p_user?: string };
         Returns: { matched: number; cleared: number; unmatched: number };
       };
+      net_worth_series: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       my_transaction_tags: {
         Args: Record<PropertyKey, never>;
         Returns: Array<{ tag: string; uses: number }>;

@@ -16,7 +16,7 @@ describe("invalidateHoldings", () => {
   it("refreshes a stock's list, net worth, returns and trades", () => {
     expect(keysAfter((qc) => invalidateHoldings(qc, "stock"))).toEqual([
       ["portfolio-latest"],
-      ["net-worth-daily"],
+      ["net-worth"],
       ["holding-performance"],
       ["holding-trades"],
     ]);
@@ -25,7 +25,7 @@ describe("invalidateHoldings", () => {
   it("uses the crypto list for coins, and adds events when asked", () => {
     expect(keysAfter((qc) => invalidateHoldings(qc, "crypto", { events: true }))).toEqual([
       ["crypto-latest"],
-      ["net-worth-daily"],
+      ["net-worth"],
       ["holding-performance"],
       ["holding-trades"],
       ["investment-events"],

@@ -25,7 +25,7 @@ export function invalidateHoldings(
 ) {
   const keys = [
     kind === "stock" ? "portfolio-latest" : "crypto-latest",
-    "net-worth-daily",
+    "net-worth",
     "holding-performance",
     "holding-trades",
     ...(events ? ["investment-events"] : []),
