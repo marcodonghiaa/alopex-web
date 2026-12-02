@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchEvents, fetchPerformance, fetchTrades, startPricesOf } from "./use-performance";
+import { createElement, type ReactNode } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const dayRpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: dayRpc } }));
+
+import {
+  fetchEvents,
+  fetchPerformance,
+  fetchPerformanceDays,
+  fetchTrades,
+  startPricesOf,
+  useDayPrices,
+} from "./use-performance";
 
 const client = (result: unknown) =>
   ({ rpc: vi.fn(async () => result) }) as unknown as Parameters<typeof fetchPerformance>[0];
@@ -129,5 +143,93 @@ describe("startPricesOf", () => {
 
   it("on the day leaves out holdings first priced after it", () => {
     expect([...startPricesOf(data, "stock", true).keys()]).toEqual(["A"]);
+  });
+});
+
+const row = (key: string, start: number, status = "ok") => ({
+  kind: "stock",
+  key,
+  name: null,
+  quantity: 1,
+  start_date: "2026-01-01",
+  start_price_eur: start,
+  end_date: "2026-02-01",
+  end_price_eur: 1,
+  status,
+});
+
+// protects=the Return line asks once per range, not once per day; fails_when=a range change
+// fires ~20 requests again
+describe("fetchPerformanceDays", () => {
+  it("asks for every day in one request", async () => {
+    const c = client({ data: { "2026-01-01": [row("A", 5)] }, error: null });
+    expect(await fetchPerformanceDays(c, ["2026-01-01", "2026-01-08"])).toEqual({
+      "2026-01-01": [row("A", 5)],
+    });
+    expect(c.rpc).toHaveBeenCalledTimes(1);
+    expect(c.rpc).toHaveBeenCalledWith("holding_performance_days", {
+      p_days: ["2026-01-01", "2026-01-08"],
+    });
+  });
+
+  // protects=a dashboard updated before `supabase db push` still draws the line; fails_when=the
+  // Return line breaks until the migration is in
+  it("without the function yet, asks day by day as before", async () => {
+    const rpc = vi.fn(async (fn: string, args: { p_from?: string }) =>
+      fn === "holding_performance_days"
+        ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } }
+        : { data: [row("A", args.p_from === "2026-01-01" ? 5 : 6)], error: null },
+    );
+    const c = { rpc } as unknown as Parameters<typeof fetchPerformance>[0];
+    expect(await fetchPerformanceDays(c, ["2026-01-01", "2026-01-08"])).toEqual({
+      "2026-01-01": [row("A", 5)],
+      "2026-01-08": [row("A", 6)],
+    });
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it("throws any other error", async () => {
+    const error = { code: "57014", message: "canceling statement due to statement timeout" };
+    await expect(fetchPerformanceDays(client({ data: null, error }), ["2026-01-01"])).rejects.toBe(
+      error,
+    );
+  });
+
+  it("nothing back is no days", async () => {
+    expect(await fetchPerformanceDays(client({ data: null, error: null }), ["2026-01-01"])).toEqual(
+      {},
+    );
+  });
+});
+
+describe("useDayPrices", () => {
+  const wrapper = () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+  };
+
+  it("gives each day its start prices from the one request, undefined until it lands", async () => {
+    dayRpc.mockReset();
+    dayRpc.mockResolvedValue({
+      data: { "2026-01-01": [row("A", 5), row("B", 7, "since")], "2026-01-08": [row("A", 6)] },
+      error: null,
+    });
+    const { result } = renderHook(
+      () => useDayPrices(["2026-01-01", "2026-01-08", "2026-01-15"], "stock"),
+      { wrapper: wrapper() },
+    );
+    expect(result.current).toEqual([undefined, undefined, undefined]);
+    await waitFor(() => expect(result.current[0]).toBeDefined());
+    // B was first priced after that day; a day with no rows has no prices.
+    expect(result.current).toEqual([new Map([["A", 5]]), new Map([["A", 6]]), new Map()]);
+    expect(dayRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing when there are no days", () => {
+    dayRpc.mockReset();
+    const { result } = renderHook(() => useDayPrices([], "stock"), { wrapper: wrapper() });
+    expect(result.current).toEqual([]);
+    expect(dayRpc).not.toHaveBeenCalled();
   });
 });

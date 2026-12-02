@@ -71,8 +71,8 @@ describe("Portfolio holding rows", () => {
   });
 });
 
-// Portfolio audit P6: a wide screen has room for the holdings table, so groups start open there.
-// fails_when=desktop opens on collapsed groups again, or a phone opens on the table
+// Groups start closed on every screen (Marco 2026-12-02, replacing audit P6's open-on-desktop).
+// fails_when=a group opens by itself on first visit
 describe("Portfolio groups by screen width", () => {
   const renderAt = (wide: boolean) => {
     vi.stubGlobal("matchMedia", (q: string) => ({
@@ -87,10 +87,14 @@ describe("Portfolio groups by screen width", () => {
     );
   };
 
-  it("opens groups on a wide screen; a tap still closes one", async () => {
+  // Marco 2026-12-02: nothing opens by itself, on a wide screen too; you tap the group you want.
+  it("keeps groups closed on a wide screen too; a tap opens one, another closes it", async () => {
     renderAt(true);
-    const group = await screen.findByRole("button", { name: /ETF/, expanded: true });
+    const group = await screen.findByRole("button", { name: /ETF/, expanded: false });
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(group);
     expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ETF/, expanded: true })).toBeTruthy();
     fireEvent.click(group);
     expect(screen.queryByRole("table")).toBeNull();
     vi.unstubAllGlobals();
@@ -110,5 +114,25 @@ describe("Portfolio groups by screen width", () => {
       (await screen.findByRole("heading", { name: "Portfolio" })).closest("header"),
     ).toHaveClass("max-md:sr-only");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Portfolio page loader", () => {
+  // protects=its requests start while the page's code loads; fails_when=the loader is dropped and
+  // the requests wait for the page to render
+  it("starts the page's requests before it renders", () => {
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue();
+    const loader = Route.options.loader as (a: { context: { queryClient: QueryClient } }) => void;
+    loader({ context: { queryClient } });
+    expect(prefetch.mock.calls.map(([o]) => o)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ queryKey: ["net-worth"] }),
+        expect.objectContaining({ queryKey: ["portfolio-latest"] }),
+        expect.objectContaining({ queryKey: ["holding-performance"] }),
+        expect.objectContaining({ queryKey: ["holding-trades"] }),
+        expect.objectContaining({ queryKey: ["investment-events"] }),
+      ]),
+    );
   });
 });

@@ -1,9 +1,8 @@
 import { formatPercent, formatQuantity } from "@/lib/locale";
 import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState } from "@/components/empty-state";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useMediaQuery } from "@/lib/use-is-mobile";
 import {
   Building2,
   ChevronDown,
@@ -32,7 +31,13 @@ import { DetailRow, HoldingRow } from "@/components/holdings/holding-row";
 import { InvestingSwitch } from "@/components/investing-switch";
 import { useValueHistory } from "@/lib/use-value-history";
 import { tradesMatchHeld } from "@/lib/trades";
-import { usePerformance, useStartPrices } from "@/lib/use-performance";
+import {
+  PRICES_STALE,
+  prefetchPerformance,
+  usePerformance,
+  useStartPrices,
+} from "@/lib/use-performance";
+import { netWorthQuery } from "@/lib/net-worth-queries";
 import { InvestmentIncome } from "@/components/holdings/investment-income";
 import {
   PerformanceNotice,
@@ -61,6 +66,12 @@ export const Route = createFileRoute("/_authenticated/portfolio")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  // Started as the route opens, in parallel with the page's code.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(netWorthQuery);
+    void context.queryClient.prefetchQuery(portfolioQuery);
+    prefetchPerformance(context.queryClient);
+  },
   component: PortfolioPage,
 });
 
@@ -108,11 +119,14 @@ interface TypeGroup {
   holdings: Array<PortfolioRow>;
 }
 
+const portfolioQuery = queryOptions({
+  queryKey: ["portfolio-latest"],
+  queryFn: fetchPortfolio,
+  staleTime: PRICES_STALE,
+});
+
 function PortfolioPage() {
-  const query = useQuery({
-    queryKey: ["portfolio-latest"],
-    queryFn: fetchPortfolio,
-  });
+  const query = useQuery(portfolioQuery);
 
   // Sold holdings (0 shares) drop out; values follow a quantity edited since the last price sync.
   const holdings = useMemo(
@@ -135,12 +149,11 @@ function PortfolioPage() {
     [query.data],
   );
 
-  // Groups start collapsed on a phone (the header carries the count and total) and open on a wide
-  // screen, which has room for the table. A tap flips a group from that default.
-  const wide = useMediaQuery("(min-width: 768px)");
-  const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  // Groups start collapsed on every screen (the header carries the count and total): you open the
+  // ones you want. A tap opens or closes one.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   const toggleGroup = (type: string) =>
-    setFlipped((prev) => {
+    setOpenGroups((prev) => {
       const next = new Set(prev);
       if (!next.delete(type)) next.add(type);
       return next;
@@ -171,7 +184,7 @@ function PortfolioPage() {
   // Scrubbing shows that day's value; otherwise today's, from the holdings below.
   const history = useValueHistory("portfolio_total_eur", totalEur);
   const { scrubbed } = history;
-  const perf = usePerformance(history.chartData.at(-1)?.snapshot_date, "stock");
+  const perf = usePerformance("stock");
   const startPrices = useStartPrices(history.first?.snapshot_date, "stock");
 
   return (
@@ -255,7 +268,7 @@ function PortfolioPage() {
             {groups.map((group) => {
               const color = colorForHoldingType(group.type);
               const TypeIcon = TYPE_ICONS[group.type] ?? Shapes;
-              const isOpen = wide !== flipped.has(group.type);
+              const isOpen = openGroups.has(group.type);
               return (
                 <section key={group.type}>
                   <button

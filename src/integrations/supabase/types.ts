@@ -1447,6 +1447,10 @@ export type Database = {
         Args: { p_kind: string; p_key: string; p_source?: string | null };
         Returns: number;
       };
+      holding_performance_days: {
+        Args: { p_days: Array<string> };
+        Returns: Json;
+      };
       holding_performance: {
         Args: { p_from: string; p_last_move?: boolean };
         Returns: Array<{

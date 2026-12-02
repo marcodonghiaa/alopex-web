@@ -100,6 +100,9 @@ export function ValueHistoryChart({
   perf?: ChipPerformance;
 }) {
   const { chartData, key, range, setRange, setScrubIndex } = history;
+  // While trades load it is not yet known which line to draw: wait, rather than show the value
+  // and swap it for the return a moment later.
+  const deciding = perf != null && perf.isPending;
   const onReturn = perf != null && !perf.isPending && tradesUsable(perf);
   const picked = sampleIndices(chartData.length, RETURN_DAYS);
   // The last day is today: today's prices, as the chip.
@@ -132,8 +135,8 @@ export function ValueHistoryChart({
   const valueOf = (row: NetWorthRow) => row[key];
   return (
     <section aria-label={title} className="mb-8">
-      <div className="-mx-1 h-64 sm:h-72" aria-busy={onReturn && returnRows == null}>
-        {onReturn ? (
+      <div className="-mx-1 h-64 sm:h-72" aria-busy={deciding || (onReturn && returnRows == null)}>
+        {deciding ? null : onReturn ? (
           returnRows &&
           (returnRows.length < 2 || prices.every((p) => p?.size === 0) ? (
             <p className="pt-24 text-center text-[0.9375rem] text-muted-foreground">
