@@ -4,20 +4,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
 const upsert = vi.fn(async (_rows: unknown, _opts?: unknown) => ({ error: null }));
+// An undo that never answers, to see it in flight.
+const hang = vi.hoisted(() => ({ delete: false }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } }, error: null }) },
-    from: () => ({ upsert, delete: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) }),
+    from: () => ({
+      upsert,
+      delete: () => ({
+        eq: () => ({
+          eq: () => (hang.delete ? new Promise(() => {}) : Promise.resolve({ error: null })),
+        }),
+      }),
+    }),
   },
 }));
 
-import { ImportWizard, SAMPLE_CSV } from "./import-wizard";
+import { IMPORT_HISTORY_KEY, ImportWizard, SAMPLE_CSV } from "./import-wizard";
 import { guessColumns } from "@/lib/import/guess-columns";
 import { parseCsv } from "@/lib/import/parse-csv";
 import { planNetWorth, planSpend } from "@/lib/import/plan";
 import { queryWrapper } from "@/test/query-wrapper";
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  hang.delete = false;
+});
 
 function setup() {
   return render(
@@ -203,5 +215,36 @@ describe("SAMPLE_CSV", () => {
     const sp = parseCsv(SAMPLE_CSV.spend);
     expect(sp.rows).toHaveLength(3);
     expect(planSpend(sp.rows, guessColumns(sp.headers)).skipped).toEqual([]);
+  });
+});
+
+// polish re-audit: the Import history sheet stays open while these run, found by this key.
+// fails_when=the import or the undo runs without IMPORT_HISTORY_KEY
+describe("ImportWizard in flight", () => {
+  it("marks a running import and a running undo with the import-history key", async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ImportWizard />
+      </QueryClientProvider>,
+    );
+    upload("Month,Total\n2024-02,100\n");
+    upsert.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(await screen.findByRole("button", { name: /Import 1 row\b/ }));
+    await waitFor(() => expect(client.isMutating({ mutationKey: IMPORT_HISTORY_KEY })).toBe(1));
+  });
+
+  it("marks a running undo with the import-history key", async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ImportWizard />
+      </QueryClientProvider>,
+    );
+    upload("Month,Total\n2024-02,100\n");
+    fireEvent.click(await screen.findByRole("button", { name: /Import 1 row\b/ }));
+    hang.delete = true;
+    fireEvent.click(await screen.findByRole("button", { name: /Undo this import/ }));
+    await waitFor(() => expect(client.isMutating({ mutationKey: IMPORT_HISTORY_KEY })).toBe(1));
   });
 });
