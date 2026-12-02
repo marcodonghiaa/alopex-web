@@ -208,6 +208,16 @@ export function CategoryEditor({
             />
           </div>
 
+          {/* Above the long icon grid, so it's in reach without scrolling on a phone. */}
+          {canHide && (
+            <GroupedList>
+              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2.5">
+                <span className="text-[0.9375rem] text-foreground">Show in pickers</span>
+                <Switch checked={shown} onChange={(e) => setShown(e.target.checked)} />
+              </label>
+            </GroupedList>
+          )}
+
           <fieldset>
             <legend className="mb-2 text-sm text-muted-foreground">Icon</legend>
             <div
@@ -253,15 +263,6 @@ export function CategoryEditor({
             </div>
           </fieldset>
 
-          {canHide && (
-            <GroupedList>
-              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2.5">
-                <span className="text-[0.9375rem] text-foreground">Show in pickers</span>
-                <Switch checked={shown} onChange={(e) => setShown(e.target.checked)} />
-              </label>
-            </GroupedList>
-          )}
-
           {error && (
             <p role="alert" className="text-sm text-negative">
               {error}
@@ -278,8 +279,9 @@ export function CategoryEditor({
               </Button>
             </DialogFooter>
           ) : (
-            // The sheet's X and a swipe down cancel; Delete… goes last, away from Save.
-            <div className="flex flex-col gap-2 pt-1">
+            // The sheet's X and a swipe down cancel; Delete… goes last, away from Save. Pinned to
+            // the sheet's bottom: the icon grid is a long scroll on a phone.
+            <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-background px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
               <Button type="submit" disabled={busy}>
                 {save.isPending ? "Saving…" : isNew ? "Add" : "Save"}
               </Button>
@@ -293,7 +295,12 @@ export function CategoryEditor({
 }
 
 function PhoneFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={`flex flex-col-reverse pt-1 ${className ?? ""}`} {...props} />;
+  return (
+    <div
+      className={`flex flex-col-reverse pt-1 pb-[calc(1.5rem+env(safe-area-inset-bottom))] ${className ?? ""}`}
+      {...props}
+    />
+  );
 }
 
 // On touch, focusing the name on open brings the keyboard up over the icon grid: focus the
@@ -343,7 +350,7 @@ function Frame({
         side="bottom"
         onOpenAutoFocus={noKeyboardOnTouch}
         closeDisabled={busy}
-        className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-xl border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11"
+        className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-xl border-0 bg-background px-4 pt-2 pb-0 [&>button]:size-11"
       >
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
         <SheetHeader className="mb-4 text-left">

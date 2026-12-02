@@ -341,6 +341,41 @@ describe("CategoriesSection", () => {
     expect(buttons).not.toContain("Cancel");
   });
 
+  // polish re-audit F7 gap: fails_when=the phone sheet's X looks live while the save runs
+  it("phone: dims the sheet's X while saving", async () => {
+    upsert.mockImplementationOnce(() => new Promise(() => {}));
+    renderSection();
+    fireEvent.click(await within(await row("Gym")).findByRole("button", { name: "Edit Gym" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: "Close" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(sheet).getByRole("button", { name: "Close" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
+  });
+
+  // polish UX-2: on a phone the switch and Save sat under ~60 icons, a long scroll away.
+  // fails_when=Show in pickers comes after the icons, or Save scrolls away with them
+  it("phone: keeps Show in pickers above the icons and Save pinned to the sheet's bottom", async () => {
+    renderSection();
+    fireEvent.click(
+      await within(await row("Groceries")).findByRole("button", { name: /^Edit Groceries/ }),
+    );
+    const sheet = await screen.findByRole("dialog");
+    const toggle = within(sheet).getByRole("switch", { name: "Show in pickers" });
+    const icons = within(sheet).getByRole("radiogroup", { name: "Icon" });
+    expect(toggle.compareDocumentPosition(icons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Save" }).parentElement).toHaveClass(
+      "sticky",
+      "bottom-0",
+    );
+  });
+
   it("refuses a name already in the list", async () => {
     renderSection();
     fireEvent.change(await screen.findByLabelText("New category"), {
