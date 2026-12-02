@@ -156,6 +156,7 @@ export function ImportSettingsPage() {
         <SheetContent
           side={wide ? "right" : "bottom"}
           aria-describedby={undefined}
+          closeDisabled={importing}
           className={
             wide
               ? "gap-0 overflow-y-auto bg-background p-6 sm:max-w-xl [&>button]:size-11"

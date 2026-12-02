@@ -122,6 +122,8 @@ describe("Import history sheet while importing", () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.getByRole("dialog", { name: "Import history" })).toBeInTheDocument();
+    // Its X says so instead of doing nothing (polish re-audit).
+    expect(screen.getByRole("button", { name: "Close" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("closes when nothing runs", () => {
