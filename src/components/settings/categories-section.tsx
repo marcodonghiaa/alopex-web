@@ -131,7 +131,7 @@ export function CategoriesSection() {
                     <li key={c}>
                       <button
                         type="button"
-                        aria-label={`Edit ${c}`}
+                        aria-label={`Edit ${c}${isHidden ? ", hidden" : ""}`}
                         onClick={() => setEditing({ kind: "edit", name: c, hidden: isHidden })}
                         className="flex min-h-12 w-full items-center gap-3 px-4 py-1 text-left transition-colors hover:bg-accent active:bg-accent"
                       >

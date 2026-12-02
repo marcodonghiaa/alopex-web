@@ -238,7 +238,7 @@ describe("CategoriesSection", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // H136: Show deleted the row, wiping a custom icon and colour; it only unhides it now.
-    fireEvent.click(within(await row("Taxes")).getByRole("button", { name: "Edit Taxes" }));
+    fireEvent.click(within(await row("Taxes")).getByRole("button", { name: "Edit Taxes, hidden" }));
     dialog = await screen.findByRole("dialog");
     const showTaxes = within(dialog).getByRole("switch", { name: "Show in pickers" });
     expect(showTaxes).not.toBeChecked();
@@ -272,6 +272,11 @@ describe("CategoriesSection", () => {
     expect(await within(taxes).findByText("Hidden")).toBeInTheDocument();
     expect(taxes.querySelector(".line-through")).toBeNull();
     expect(within(await row("Shopping")).queryByText("Hidden")).toBeNull();
+    // polish F5: the row's name says so too, not only the visible text.
+    expect(within(taxes).getByRole("button", { name: "Edit Taxes, hidden" })).toBeInTheDocument();
+    expect(
+      within(await row("Shopping")).getByRole("button", { name: "Edit Shopping" }),
+    ).toBeTruthy();
   });
 
   it("desktop: edits in a centred dialog, added from the inline field", async () => {
