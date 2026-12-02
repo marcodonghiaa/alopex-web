@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { PERFORMANCE_KEYS } from "@/lib/use-performance";
 
 export type HoldingTarget =
   { kind: "stock"; isin: string } | { kind: "crypto"; symbol: string; source: string };
@@ -25,10 +26,8 @@ export function invalidateHoldings(
 ) {
   const keys = [
     kind === "stock" ? "portfolio-latest" : "crypto-latest",
-    "net-worth-daily",
-    "holding-performance",
-    "holding-trades",
-    ...(events ? ["investment-events"] : []),
+    "net-worth",
+    ...PERFORMANCE_KEYS.filter((k) => events || k !== "investment-events"),
   ];
   for (const k of keys) void queryClient.invalidateQueries({ queryKey: [k] });
 }

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -29,6 +29,8 @@ const SNAPSHOT = {
 };
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    // A backend without net_worth_series: the page falls back to the three paged reads below.
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "missing" } }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "limit", "in"]) q[m] = () => q;
@@ -52,8 +54,20 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  Link: ({ children, to, hash }: { children: React.ReactNode; to?: string; hash?: string }) => (
-    <a href={to === "/settings/import" ? `${to}#${hash}` : "/health"}>{children}</a>
+  Link: ({
+    children,
+    to,
+    hash,
+    className,
+  }: {
+    children: React.ReactNode;
+    to?: string;
+    hash?: string;
+    className?: string;
+  }) => (
+    <a href={hash ? `${to}#${hash}` : to} className={className}>
+      {children}
+    </a>
   ),
 }));
 vi.mock("recharts", async (importOriginal) => ({
@@ -61,7 +75,24 @@ vi.mock("recharts", async (importOriginal) => ({
   ResponsiveContainer: () => null,
 }));
 
+// The welcome checklist reads its own facts; here only whether it shows matters.
+let checklistShown = false;
+vi.mock("@/components/import/welcome-card", () => ({
+  WelcomeCard: () => null,
+  useWelcomeChecklistShown: () => checklistShown,
+}));
+
 import { Route } from "./index";
+
+// A failed assertion must not leak one test's rows or flags into the next.
+afterEach(() => {
+  rowsFor = {};
+  failTable = null;
+  hangTable = null;
+  historyOnly = false;
+  checklistShown = false;
+});
+import { PHONE_BAR_ACTION_ID } from "@/components/phone-bar-action";
 
 const Page = Route.options.component as () => React.JSX.Element;
 
@@ -159,13 +190,109 @@ const day = (snapshot_date: string, total_eur: number) => ({
 describe("Net worth page: import", () => {
   // protects=net worth history import is reachable from Net Worth; fails_when=the link goes away
   // with the old Import page
-  it("links to Settings › Import for past months", () => {
-    renderPage();
+  // N5: it was a bare text line under the card; it now sits in the "+" menu in the top bar, like
+  // Portfolio and Activity. fails_when=the bare line comes back or the "+" loses the import row
+  it("offers importing past months from the + in the top bar", async () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <div id={PHONE_BAR_ACTION_ID} data-testid="bar" />
+        <Page />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await within(screen.getByTestId("bar")).findByRole("button", { name: "Add to net worth" }),
+    );
+    // Checked once the page has loaded (polish P2-6): no bare import line on the page itself.
     expect(
       screen
-        .getByRole("link", { name: "Import past months from a spreadsheet" })
+        .getAllByRole("link", { name: /Import past months/ })
+        .every((l) => l.closest('[role="dialog"]')),
+    ).toBe(true);
+    const sheet = await screen.findByRole("dialog", { name: "Add" });
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Import past months/ })
         .getAttribute("href"),
     ).toBe("/settings/import#net-worth");
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Connect a bank/ })
+        .getAttribute("href"),
+    ).toBe("/accounts");
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Add investments/ })
+        .getAttribute("href"),
+    ).toBe("/portfolio");
+  });
+});
+
+// N9: an empty page said one muted sentence and offered nothing. fails_when=a new user with no
+// balances and no history gets no way to start
+describe("Net worth page: empty", () => {
+  // polish P1-1: a failed load is not an empty account. fails_when=a load error also tells the
+  // user to connect a bank
+  it("does not show the empty state when the net worth load fails", async () => {
+    failTable = "v_net_worth_daily";
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toContain("boom");
+    expect(screen.queryByText("No balances yet")).toBeNull();
+    failTable = null;
+  });
+
+  it("offers connecting a bank or adding investments when there is nothing yet", async () => {
+    rowsFor = { v_net_worth_daily: [] };
+    renderPage();
+    expect(await screen.findByText("No balances yet")).toBeInTheDocument();
+    const links = screen.getAllByRole("link");
+    expect(links.find((l) => l.textContent === "Connect a bank")?.getAttribute("href")).toBe(
+      "/accounts",
+    );
+    // polish (UX P2-2): 44px, like the other empty states' buttons.
+    expect(links.find((l) => l.textContent === "Connect a bank")?.className).toContain("min-h-11");
+    expect(links.find((l) => l.textContent === "Add investments")?.getAttribute("href")).toBe(
+      "/portfolio",
+    );
+    expect(screen.queryByText("No data to chart yet.")).toBeNull();
+    // polish (UX P2-5): nothing to convert, so no currency choice.
+    expect(screen.queryByRole("radiogroup", { name: "Display currency" })).toBeNull();
+    rowsFor = {};
+  });
+
+  // polish P2-2: a new user's welcome checklist above already offers the same steps, so the empty
+  // state doesn't repeat them. fails_when=the same buttons show twice on one screen
+  it("leaves the buttons to the welcome checklist while it shows", async () => {
+    rowsFor = { v_net_worth_daily: [] };
+    checklistShown = true;
+    renderPage();
+    expect(await screen.findByText("No balances yet")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect a bank" })).toBeNull();
+    checklistShown = false;
+    rowsFor = {};
+  });
+});
+
+// N2: the currency was a 3-way pill in the title row, the loudest control on a phone for a display
+// preference. Phone: a small "EUR" button on the range line opens a sheet. fails_when=the phone
+// picker is gone or a pick doesn't change the currency
+describe("Net worth page: currency on a phone", () => {
+  it("switches currency from the small button's sheet", async () => {
+    rowsFor = { fx_rates: [{ date: "2026-11-12", currency: "USD", rate_to_eur: 0.9024 }] };
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Display currency: EUR" }));
+    const sheet = await screen.findByRole("dialog", { name: "Display currency" });
+    // polish P2-7: one choice of three, so radios (not toggles), the current one checked.
+    expect(within(sheet).getByRole("radio", { name: "EUR" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await userEvent.click(within(sheet).getByRole("radio", { name: "USD" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("1 USD = 0.9024 EUR · ECB")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Display currency: USD" })).toBeInTheDocument();
+    rowsFor = {};
   });
 });
 
@@ -198,6 +325,13 @@ describe("Net worth page: headline (iOS view board)", () => {
     const title = await screen.findByRole("heading", { level: 1, name: "Net worth" });
     expect(title.className).toContain("font-semibold");
     expect(title.className).toContain("text-foreground");
+    // N1: on a phone the top bar already names the page (Portfolio does the same).
+    expect(title.className).toContain("max-md:sr-only");
+    // polish P2-1: the desktop currency pill is hidden on a phone, not just visually (it took
+    // keyboard focus there, beside the phone's own currency button).
+    expect(
+      screen.getByRole("radiogroup", { name: "Display currency" }).closest(".max-md\\:hidden"),
+    ).not.toBeNull();
   });
 
   it("offers WTD and no 2Y", async () => {
@@ -263,6 +397,11 @@ describe("Net worth page: one reveal", () => {
     const { unmount } = renderPage();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByLabelText("Loading breakdown")).toBeTruthy();
+    // polish (UX P2-4): the placeholder has the loaded shape (5 rows, the donut from sm up), so
+    // the page doesn't jump. fails_when=the row count or the donut placeholder drifts
+    const skeleton = screen.getByLabelText("Loading breakdown");
+    expect(skeleton.querySelectorAll("[data-skeleton-row]")).toHaveLength(5);
+    expect(skeleton.querySelector(".sm\\:block.rounded-full")).not.toBeNull();
     expect(screen.queryByText("Breakdown")).toBeNull();
     expect(screen.queryByText(/€1,000/)).toBeNull();
     unmount();
@@ -273,5 +412,17 @@ describe("Net worth page: one reveal", () => {
     renderPage();
     expect(await screen.findByText("Breakdown")).toBeTruthy();
     expect(screen.queryByLabelText("Loading breakdown")).toBeNull();
+  });
+});
+
+describe("Net worth page loader", () => {
+  // protects=the net worth request starts while the page's code loads; fails_when=the loader is
+  // dropped and the request waits for the page to render
+  it("starts the net worth request before the page renders", async () => {
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue();
+    const loader = Route.options.loader as (a: { context: { queryClient: QueryClient } }) => void;
+    loader({ context: { queryClient } });
+    expect(prefetch).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["net-worth"] }));
   });
 });

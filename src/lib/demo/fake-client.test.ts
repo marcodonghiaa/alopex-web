@@ -1704,3 +1704,52 @@ describe("fake client: move_category", () => {
     expect((await move(c, "Pets", " ")).error?.message).toMatch(/Pick/);
   });
 });
+
+describe("fake client: net_worth_series", () => {
+  // protects=the demo's Net Worth page loads with the one-request series like a real backend;
+  // fails_when=the fake client has no net_worth_series and the demo shows an error or no chart
+  it("returns the three sources oldest first, with the columns the SQL function returns", async () => {
+    const c = fresh();
+    const rpc = c.rpc as unknown as (f: string) => PromiseLike<{
+      data: {
+        live: Array<Record<string, unknown>>;
+        history: Array<unknown>;
+        reconstructed: Array<unknown>;
+      };
+      error: unknown;
+    }>;
+    const { data, error } = await rpc("net_worth_series");
+    expect(error).toBeNull();
+    const { data: daily } = await c.from("v_net_worth_daily").select("snapshot_date");
+    expect(data.live).toHaveLength(daily!.length);
+    const dates = data.live.map((r) => r["snapshot_date"] as string);
+    expect(dates).toEqual([...dates].sort());
+    expect(Object.keys(data.live[0]!).sort()).toEqual([
+      "bank_total_eur",
+      "crypto_total_eur",
+      "liabilities_eur",
+      "portfolio_bonds_eur",
+      "portfolio_total_eur",
+      "snapshot_date",
+      "total_eur",
+    ]);
+    expect(data.history.length + data.reconstructed.length).toBeGreaterThan(0);
+  });
+});
+
+// protects=the demo's Return line, which asks for all its days at once; fails_when=the demo chart
+// stays empty because the one-request function is missing from the fake backend
+describe("holding_performance_days", () => {
+  it("gives each day the rows holding_performance gives for it", async () => {
+    const c = createFakeClient(new Date("2026-11-20T12:00:00Z"));
+    const days = ["2026-09-01", "2026-10-15"];
+    const { data, error } = await c.rpc("holding_performance_days", { p_days: days });
+    expect(error).toBeNull();
+    const byDay = data as unknown as Record<string, unknown>;
+    expect(Object.keys(byDay)).toEqual(days);
+    for (const day of days) {
+      expect(byDay[day]).toEqual((await c.rpc("holding_performance", { p_from: day })).data);
+    }
+    expect((byDay["2026-09-01"] as Array<unknown>).length).toBeGreaterThan(0);
+  });
+});

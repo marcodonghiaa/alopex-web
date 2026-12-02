@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 // One holding: 10 bought at 10, worth 12 now. It paid a 5 dividend; another holding paid 7.
+const rpcSpy = vi.hoisted(() => vi.fn());
 vi.mock("@/integrations/supabase/client", () => {
   const tables: Record<string, Array<Record<string, unknown>>> = {
     holding_trades: [
@@ -42,9 +43,10 @@ vi.mock("@/integrations/supabase/client", () => {
       status: "ok",
     },
   ];
+  rpcSpy.mockImplementation(async () => ({ data: rows, error: null }));
   return {
     supabase: {
-      rpc: async () => ({ data: rows, error: null }),
+      rpc: rpcSpy,
       from: (table: string) => ({
         select: () => ({
           order: () => ({
@@ -68,35 +70,24 @@ describe("usePerformance income", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const { result } = renderHook(() => usePerformance("2026-11-16", "stock"), { wrapper });
+    const { result } = renderHook(() => usePerformance("stock"), { wrapper });
     await waitFor(() => expect(result.current.isPending).toBe(false));
     expect(result.current.measuredByKey.get("K")).toMatchObject({ state: "ok", gain: 25 });
   });
 
-  // H155: with no value history yet (or it failed to load), returns still load instead of "…".
-  it("loads returns even when there is no value history yet", async () => {
+  // H155: returns never wait for the value history (no key on it), and are asked for once: the
+  // Crypto page, or coming back within minutes, reads them from the cache.
+  it("asks once, then later pages read the cache", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const { result } = renderHook(() => usePerformance(undefined, "stock"), { wrapper });
-    await waitFor(() => expect(result.current.isPending).toBe(false));
-    expect(result.current.measuredByKey.get("K")).toMatchObject({ state: "ok", gain: 25 });
-  });
-
-  // Review of H155: when the history arrives the key changes; returns must not flash back to "…".
-  it("keeps the returns shown while the value history arrives", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-    const { result, rerender } = renderHook(
-      ({ last }: { last: string | undefined }) => usePerformance(last, "stock"),
-      { wrapper, initialProps: { last: undefined as string | undefined } },
-    );
-    await waitFor(() => expect(result.current.isPending).toBe(false));
-    rerender({ last: "2026-11-16" });
+    rpcSpy.mockClear();
+    const first = renderHook(() => usePerformance("stock"), { wrapper });
+    await waitFor(() => expect(first.result.current.isPending).toBe(false));
+    first.unmount();
+    const { result } = renderHook(() => usePerformance("crypto"), { wrapper });
     expect(result.current.isPending).toBe(false);
-    expect(result.current.measuredByKey.get("K")).toMatchObject({ state: "ok", gain: 25 });
+    expect(rpcSpy).toHaveBeenCalledTimes(1);
   });
 });

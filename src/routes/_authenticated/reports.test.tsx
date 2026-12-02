@@ -32,9 +32,13 @@ const streams = [
 let streamRows: Array<Record<string, unknown>> = streams;
 let failTable: string | null = null;
 let txRows: Array<Record<string, unknown>> = [];
+let flowRow: Record<string, unknown> | null = null;
+let historyRows: Array<Record<string, unknown>> = [];
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    // A backend without net_worth_series: the three paged reads below.
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "missing" } }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "eq", "gte", "lt", "lte", "is", "in", "not", "range"])
@@ -50,10 +54,12 @@ vi.mock("@/integrations/supabase/client", () => ({
                   table === "recurring_streams"
                     ? streamRows
                     : table === "v_income_vs_expenses_monthly"
-                      ? null
+                      ? flowRow
                       : table === "v_transactions_eur"
                         ? txRows
-                        : [],
+                        : table === "spend_history"
+                          ? historyRows
+                          : [],
                 error: null,
               },
         );
@@ -199,6 +205,44 @@ describe("Reports when a figure fails to load", () => {
     const card = (await screen.findByText("Income minus spending")).closest("li")!;
     await waitFor(() => expect(card).toHaveTextContent("—"));
     expect(card).not.toHaveTextContent("€0.00");
+  });
+});
+
+// Batch-A follow-up: a month with only imported spending totals (no bank data, no income) read as
+// "−€500.00", money taken from savings, as Cash flow did before it was fixed there.
+// fails_when=an imported-only month shows a loss, or a real bank month with no income doesn't
+describe("Reports Income minus spending, imported months", () => {
+  const thisMonth = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  })();
+  afterEach(() => {
+    flowRow = null;
+    historyRows = [];
+  });
+  const card = async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    return (await screen.findByText("Income minus spending")).closest("li")!;
+  };
+
+  it("shows a dash and says why for a month of imported spending only", async () => {
+    flowRow = { income_eur: 0, expenses_eur: 500 };
+    historyRows = [{ month: thisMonth }];
+    const li = await card();
+    await waitFor(() => expect(li).toHaveTextContent("Imported spending only"));
+    expect(li).toHaveTextContent("—");
+    expect(li).not.toHaveTextContent("500");
+  });
+
+  it("still shows the loss for a month with spending and no income on record", async () => {
+    flowRow = { income_eur: 0, expenses_eur: 500 };
+    const li = await card();
+    await waitFor(() => expect(li).toHaveTextContent("€500.00"));
+    expect(li).not.toHaveTextContent("Imported spending only");
   });
 });
 

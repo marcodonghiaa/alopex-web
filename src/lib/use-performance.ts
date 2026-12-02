@@ -1,9 +1,10 @@
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { ofKind } from "@/lib/performance";
+import { isMissingFunction } from "@/lib/pg-errors";
 import type { PerformanceRow } from "@/lib/performance";
 import { fetchAllRows } from "@/lib/export/fetch-all";
 import type { ExportRow } from "@/lib/export/tables";
@@ -63,25 +64,67 @@ export async function fetchEvents(client: SupabaseClient<Database>): Promise<Arr
   return rows as unknown as Array<SavedEvent>;
 }
 
+/**
+ * Each of `days` (the Return line's days) with its rows, in one request. A backend without
+ * holding_performance_days yet (dashboard updated before `supabase db push`): one request a day.
+ */
+export async function fetchPerformanceDays(
+  client: SupabaseClient<Database>,
+  days: Array<string>,
+): Promise<Record<string, Array<PerformanceRow>>> {
+  const { data, error } = await client.rpc("holding_performance_days", { p_days: days });
+  if (error && isMissingFunction(error)) {
+    const rows = await Promise.all(days.map((day) => fetchPerformance(client, day)));
+    return Object.fromEntries(days.map((day, i) => [day, rows[i]!]));
+  }
+  if (error) throw error;
+  return (data ?? {}) as unknown as Record<string, Array<PerformanceRow>>;
+}
+
 // Every holding's latest price: total return has no range, so any early date will do.
 const EARLIEST = "1970-01-01";
 
-/**
- * Total return from your trades. `lastIso` is the latest data day; refetches when it moves.
- * Undefined (no value history yet, or it failed) still loads, so returns never wait forever.
- */
-export function usePerformance(lastIso: string | undefined, kind: "stock" | "crypto") {
-  const prices = useQuery({
-    queryKey: ["holding-performance", lastIso ?? null],
-    queryFn: () => fetchPerformance(supabase, EARLIEST),
-    // The latest prices stay on screen while the next day's load, so returns never flash to "…".
-    placeholderData: keepPreviousData,
-  });
-  const saved = useQuery({ queryKey: ["holding-trades"], queryFn: () => fetchTrades(supabase) });
-  const events = useQuery({
-    queryKey: ["investment-events"],
-    queryFn: () => fetchEvents(supabase),
-  });
+// Prices move once a day (the sync); trades and events when you change them, which invalidates
+// them (invalidateHoldings). So a range or page seen in the last minutes shows without asking.
+export const PRICES_STALE = 5 * 60_000;
+
+/** Every query behind returns, refreshed after anything that changes holdings, trades or events. */
+export const PERFORMANCE_KEYS = [
+  "holding-performance",
+  "holding-performance-from",
+  "holding-performance-days",
+  "holding-trades",
+  "investment-events",
+] as const;
+
+export const performanceQuery = queryOptions({
+  queryKey: ["holding-performance"],
+  queryFn: () => fetchPerformance(supabase, EARLIEST),
+  staleTime: PRICES_STALE,
+});
+export const tradesQuery = queryOptions({
+  queryKey: ["holding-trades"],
+  queryFn: () => fetchTrades(supabase),
+  staleTime: PRICES_STALE,
+});
+export const eventsQuery = queryOptions({
+  queryKey: ["investment-events"],
+  queryFn: () => fetchEvents(supabase),
+  staleTime: PRICES_STALE,
+});
+
+/** What a Portfolio or Crypto visit needs first, started as the route opens. */
+export function prefetchPerformance(queryClient: QueryClient) {
+  void queryClient.prefetchQuery(performanceQuery);
+  void queryClient.prefetchQuery(tradesQuery);
+  void queryClient.prefetchQuery(eventsQuery);
+}
+
+/** Total return from your trades. */
+export function usePerformance(kind: "stock" | "crypto") {
+  const prices = useQuery(performanceQuery);
+  const saved = useQuery(tradesQuery);
+  const events = useQuery(eventsQuery);
   const income = useMemo(() => incomeByKey(events.data ?? []), [events.data]);
 
   const tradesByKey = useMemo(() => {
@@ -150,6 +193,7 @@ export function useStartPrices(from: string | undefined, kind: "stock" | "crypto
     queryKey: ["holding-performance-from", from],
     queryFn: () => fetchPerformance(supabase, from!),
     enabled: from != null,
+    staleTime: PRICES_STALE,
   });
   return useMemo(
     () => (query.data ? startPricesOf(query.data, kind) : undefined),
@@ -158,22 +202,26 @@ export function useStartPrices(from: string | undefined, kind: "stock" | "crypto
 }
 
 /**
- * Each holding's price on each of `dates` (the Return line's days), one request a day, shared
- * with the range chip's start prices. A holding first priced after the day is left out of it.
- * An entry is undefined while its day loads.
+ * Each holding's price on each of `dates` (the Return line's days), all in one request. A holding
+ * first priced after the day is left out of it. Every entry is undefined while they load.
  */
 export function useDayPrices(
   dates: Array<string>,
   kind: "stock" | "crypto",
 ): Array<Map<string, number> | undefined> {
-  return useQueries({
-    queries: dates.map((from) => ({
-      queryKey: ["holding-performance-from", from],
-      queryFn: () => fetchPerformance(supabase, from),
-    })),
-    combine: (results) =>
-      results.map(({ data }) => (data ? startPricesOf(data, kind, true) : undefined)),
+  const query = useQuery({
+    queryKey: ["holding-performance-days", dates],
+    queryFn: () => fetchPerformanceDays(supabase, dates),
+    enabled: dates.length > 0,
+    staleTime: PRICES_STALE,
   });
+  const { data } = query;
+  return useMemo(
+    () => dates.map((day) => (data ? startPricesOf(data[day] ?? [], kind, true) : undefined)),
+    // dates is a fresh array each render; its text is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, kind, dates.join(",")],
+  );
 }
 
 /** Each holding's start price; `onTheDay` leaves out holdings first priced after the day. */

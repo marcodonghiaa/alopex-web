@@ -143,6 +143,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      coinbase_unpriced: {
+        Row: {
+          amount: number;
+          asset_symbol: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          amount: number;
+          asset_symbol: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          amount?: number;
+          asset_symbol?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       crypto_holdings: {
         Row: {
           amount: number;
@@ -1378,6 +1399,10 @@ export type Database = {
         Args: { p_user?: string };
         Returns: { matched: number; cleared: number; unmatched: number };
       };
+      net_worth_series: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       my_transaction_tags: {
         Args: Record<PropertyKey, never>;
         Returns: Array<{ tag: string; uses: number }>;
@@ -1421,6 +1446,10 @@ export type Database = {
       delete_holding: {
         Args: { p_kind: string; p_key: string; p_source?: string | null };
         Returns: number;
+      };
+      holding_performance_days: {
+        Args: { p_days: Array<string> };
+        Returns: Json;
       };
       holding_performance: {
         Args: { p_from: string; p_last_move?: boolean };

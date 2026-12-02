@@ -68,3 +68,18 @@ describe("MonthSwitcher focus", () => {
     expect(screen.getByRole("button", { name: "Previous month" })).not.toHaveFocus();
   });
 });
+
+// S9 (native feel): DESIGN.md's round steps; a turned-off step fades to muted ink instead of
+// 40% opacity, which all but vanished on a card in light mode.
+describe("MonthSwitcher steps", () => {
+  it("are round, press-lit, and muted when off", () => {
+    render(<MonthSwitcher label="Nov" onPrev={() => {}} onNext={() => {}} canGoNext={false} />);
+    const prev = screen.getByRole("button", { name: "Previous month" });
+    const next = screen.getByRole("button", { name: "Next month" });
+    for (const b of [prev, next]) {
+      expect(b).toHaveClass("rounded-full", "active:bg-accent", "disabled:text-muted-foreground");
+      expect(b).not.toHaveClass("rounded-sm", "disabled:opacity-40");
+    }
+    expect(next).toBeDisabled();
+  });
+});

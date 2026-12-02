@@ -8,7 +8,15 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { LogOut, Download, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  LogOut,
+  Download,
+  MoreHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Icon, iconOf, type IconComponent } from "@/components/icons/icon";
 import { useCategories } from "@/lib/use-categories";
@@ -31,8 +39,15 @@ import { NavBadge } from "@/components/nav-badge";
 import { groupStreams, romeToday } from "@/lib/recurring";
 import { useRecurringStreams } from "@/lib/use-recurring-streams";
 import { useQuery } from "@tanstack/react-query";
+import { primeNetWorth } from "@/lib/net-worth-queries";
 import { fetchReviewCount, REVIEW_COUNT_KEY } from "@/lib/splitwise-sync";
 import { useHiddenPages } from "@/lib/hidden-pages";
+import {
+  isSidebarHidden,
+  setSidebarHidden,
+  useSidebarHidden,
+  useSidebarShortcut,
+} from "@/lib/sidebar-hidden";
 import { useEdgeSwipeBack } from "@/components/ui/edge-swipe-back";
 import {
   isSettingsPath,
@@ -40,11 +55,12 @@ import {
   SettingsSidebar,
   SIDEBAR_LINK,
   SIDEBAR_LINK_ACTIVE,
+  SIDEBAR_TOGGLE,
 } from "@/components/settings/settings-nav";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, context }) => {
     // Sign-in sends the user back here, so a bank redirect (#bank_code=…) survives an expired
     // session. The hash waits in sessionStorage, not in `next`, so it never reaches the server.
     const toAuth = () => redirect({ to: "/auth", search: backHereSearch(location) });
@@ -62,6 +78,8 @@ export const Route = createFileRoute("/_authenticated")({
       if (!isDemoMode() && (await recoverySignIn())) throw redirect({ to: "/reset-password" });
       // Signed in with the password but not yet the authenticator code: the sign-in page asks for it.
       if (!isDemoMode() && (await needsMfaCode())) throw toAuth();
+      // The net worth this device saved last time, shown until the fresh one lands.
+      primeNetWorth(context.queryClient, data.session.user.id);
       return { user: data.session.user };
     } catch (err) {
       if (err instanceof Response) throw err;
@@ -204,6 +222,10 @@ const SHEET_ROW =
   "flex min-h-11 items-center gap-3 px-4 py-2.5 text-left text-[0.9375rem] text-foreground active:bg-accent";
 const SHEET_ROW_ACTIVE = `${SHEET_ROW} bg-accent font-medium`;
 
+// Desktop sidebar hide/show (shortcut: see isSidebarShortcut).
+const SIDEBAR_ID = "app-sidebar";
+const SIDEBAR_SHORTCUT = "Meta+B Control+B";
+
 type AppPage = { to: string; search: object };
 const LAST_APP_PAGE = "alopex.lastAppPage";
 // The last page outside Settings saved in this tab; only a plain in-app path is trusted
@@ -254,17 +276,40 @@ function AuthenticatedLayout() {
   // Entering or leaving Settings unmounts the link that was pressed: put keyboard focus on the
   // new menu's current link (else its first), so the next Tab doesn't skip the whole menu.
   const sidebar = useRef<HTMLElement>(null);
+  // Hidden sidebar: slid away and inert (out of Tab and screen readers); the page takes the room.
+  const sidebarHidden = useSidebarHidden();
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const showButton = useRef<HTMLButtonElement>(null);
+  const sidebarToggled = useRef(false);
+  // Pressed by the user (button or shortcut): focus follows to the twin button.
+  const toggleSidebar = () => {
+    sidebarToggled.current = true;
+    setSidebarHidden(!isSidebarHidden());
+  };
+  useSidebarShortcut(toggleSidebar);
+  // The button you pressed swaps for its twin: focus follows, unless you were elsewhere on the page
+  // (a shortcut pressed while reading a table leaves focus where it was).
+  useEffect(() => {
+    if (!sidebarToggled.current) return;
+    sidebarToggled.current = false;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !!sidebar.current?.contains(active);
+    if (sidebarHidden && lost) showButton.current?.focus();
+    if (!sidebarHidden && lost) hideButton.current?.focus();
+  }, [sidebarHidden]);
   const wasInSettings = useRef(inSettings);
   useEffect(() => {
     if (wasInSettings.current === inSettings) return;
     wasInSettings.current = inSettings;
+    // A hidden sidebar is inert: no menu link to land on (the next Tab reaches Show).
+    if (sidebarHidden) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     const links = sidebar.current?.querySelectorAll<HTMLElement>("nav a");
     (
       [...(links ?? [])].find((a) => a.getAttribute("aria-current") === "page") ?? links?.[0]
     )?.focus();
-  }, [inSettings]);
+  }, [inSettings, sidebarHidden]);
   // Phone Back (top bar and edge swipe) on any page that isn't a tab: the previous page when the
   // app has one, else the page's parent (Settings comes back to the last app page).
   const router = useRouter();
@@ -400,14 +445,35 @@ function AuthenticatedLayout() {
       {/* Sidebar */}
       <aside
         ref={sidebar}
-        className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar md:flex"
+        id={SIDEBAR_ID}
+        inert={sidebarHidden}
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar transition-[translate] duration-200 ease-out motion-reduce:transition-none md:flex",
+          // Visible while it slides out, then hidden; coming back it's visible (and focusable) at once.
+          sidebarHidden && "invisible -translate-x-full transition-[translate,visibility]",
+        )}
       >
-        <div className="flex h-16 items-center gap-2.5 px-5">
+        <div className="flex h-16 items-center gap-2.5 pr-3 pl-5">
           <BrandMark className="size-8" />
           <span className="text-[0.9375rem] font-semibold tracking-tight text-sidebar-foreground">
             Alopex
           </span>
-          <DemoBadge className="ml-auto" />
+          <div className="ml-auto flex items-center gap-1">
+            <DemoBadge short />
+            <button
+              ref={hideButton}
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Hide sidebar"
+              aria-expanded="true"
+              aria-controls={SIDEBAR_ID}
+              aria-keyshortcuts={SIDEBAR_SHORTCUT}
+              title="Hide sidebar (⌘B / Ctrl+B)"
+              className={SIDEBAR_TOGGLE}
+            >
+              <PanelLeftClose className="size-[1.125rem]" aria-hidden />
+            </button>
+          </div>
         </div>
 
         {inSettings ? (
@@ -467,6 +533,27 @@ function AuthenticatedLayout() {
           )}
         </div>
       </aside>
+
+      {/* Desktop only: brings the hidden sidebar back, in the gutter the page leaves for it. */}
+      {sidebarHidden && (
+        <button
+          ref={showButton}
+          type="button"
+          onClick={toggleSidebar}
+          aria-label="Show sidebar"
+          aria-expanded="false"
+          aria-controls={SIDEBAR_ID}
+          aria-keyshortcuts={SIDEBAR_SHORTCUT}
+          title="Show sidebar (⌘B / Ctrl+B)"
+          className={cn(
+            SIDEBAR_TOGGLE,
+            // On the page, not the sidebar: the page's hover colour.
+            "fixed top-4 left-3 z-30 hidden border bg-background hover:bg-accent md:flex",
+          )}
+        >
+          <PanelLeftOpen className="size-[1.125rem]" aria-hidden />
+        </button>
+      )}
 
       {/* Mobile top bar (iOS navigation bar): padded for the notch (safe-area-inset-top is 0 in a
           normal tab). Back on pages that aren't a tab; the page's name, unless its large title
@@ -640,7 +727,10 @@ function AuthenticatedLayout() {
       {/* Main content */}
       <main
         ref={page}
-        className="min-w-0 flex-1 pt-[calc(2.75rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pt-0 md:pb-0 md:pl-64"
+        className={cn(
+          "min-w-0 flex-1 pt-[calc(2.75rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 ease-out motion-reduce:transition-none md:pt-0 md:pb-0",
+          sidebarHidden ? "md:pl-14" : "md:pl-64",
+        )}
       >
         <Outlet />
         {/* Phone settings sub-pages are lists in a stack, as in iOS Settings: no app footer under

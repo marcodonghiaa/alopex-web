@@ -64,7 +64,7 @@ describe("EditHolding delete", () => {
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["portfolio-latest"] }),
     );
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth-daily"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth"] });
     // Regression: returns kept the deleted holding's trades until a reload.
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["holding-performance"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["holding-trades"] });
@@ -103,7 +103,7 @@ describe("EditHolding delete", () => {
         p_source: "Manual",
       }),
     );
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth-daily"] }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["net-worth"] }));
     expect(update).not.toHaveBeenCalled();
   });
 

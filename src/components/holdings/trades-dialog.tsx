@@ -19,7 +19,7 @@ import { inOrder, localToday, netShares, parseTypedAmount } from "@/lib/trades";
 import { parseQuantity } from "@/lib/holdings";
 import { formatEur } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
-import type { SavedTrade } from "@/lib/use-performance";
+import { PERFORMANCE_KEYS, type SavedTrade } from "@/lib/use-performance";
 
 interface Form {
   side: string;
@@ -86,8 +86,10 @@ export function TradesDialog({
 
   const done = (message: string, clearForm = true) => {
     toast.success(message);
-    void queryClient.invalidateQueries({ queryKey: ["holding-trades"] });
-    void queryClient.invalidateQueries({ queryKey: ["holding-performance"] });
+    // A trade can bring a sold holding back into returns, so every return query, not only trades.
+    for (const key of PERFORMANCE_KEYS.filter((k) => k !== "investment-events")) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
     if (clearForm) {
       setForm(blank());
       setEditing(null);

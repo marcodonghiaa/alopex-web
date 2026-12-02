@@ -1139,7 +1139,7 @@ describe("ImportTrades", () => {
     const client = open("stock");
     const invalidate = vi.spyOn(client, "invalidateQueries");
     fireEvent.click(await pickTradeRepublic());
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(8));
     // In any order: they all refetch at once.
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       expect.arrayContaining([
@@ -1147,8 +1147,10 @@ describe("ImportTrades", () => {
         ["investment-events"],
         ["holding-keys", "stock"],
         ["holding-performance"],
+        ["holding-performance-from"],
+        ["holding-performance-days"],
         ["portfolio-latest"],
-        ["net-worth-daily"],
+        ["net-worth"],
       ]),
     );
   });

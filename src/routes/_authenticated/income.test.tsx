@@ -8,41 +8,44 @@ const flow = vi.hoisted(() => ({
 const today = new Date();
 const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
 
+const history = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }));
 const from: string[] = [];
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "eq", "lt", "in"]) q[m] = () => q;
+      for (const m of ["select", "order", "eq", "lt", "in", "range"]) q[m] = () => q;
       q["gte"] = (_col: string, v: unknown) => (from.push(String(v)), q);
       q["maybeSingle"] = () => Promise.resolve({ data: flow.current, error: null });
       q["then"] = (resolve: (v: unknown) => void) =>
         resolve({
           data:
-            table === "v_transactions_eur"
-              ? [
-                  {
-                    entry_reference: "e1",
-                    account_uid: "a1",
-                    booking_date: day,
-                    category: "Income",
-                    creditor_name: "Income",
-                    currency: "EUR",
-                    amount: 2000,
-                    personal_signed_amount_eur: 2000,
-                  },
-                  {
-                    entry_reference: "e2",
-                    account_uid: "a1",
-                    booking_date: day,
-                    category: "Salary",
-                    creditor_name: "ACME Ltd",
-                    currency: "EUR",
-                    amount: 450,
-                    personal_signed_amount_eur: 450,
-                  },
-                ]
-              : [],
+            table === "spend_history"
+              ? history.rows
+              : table === "v_transactions_eur"
+                ? [
+                    {
+                      entry_reference: "e1",
+                      account_uid: "a1",
+                      booking_date: day,
+                      category: "Income",
+                      creditor_name: "Income",
+                      currency: "EUR",
+                      amount: 2000,
+                      personal_signed_amount_eur: 2000,
+                    },
+                    {
+                      entry_reference: "e2",
+                      account_uid: "a1",
+                      booking_date: day,
+                      category: "Salary",
+                      creditor_name: "ACME Ltd",
+                      currency: "EUR",
+                      amount: 450,
+                      personal_signed_amount_eur: 450,
+                    },
+                  ]
+                : [],
           error: null,
         });
       return q;
@@ -71,6 +74,20 @@ describe("Income header", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Income" })).toHaveClass("sr-only");
     expect(screen.getByText("Received")).toBeTruthy();
     expect((await screen.findByText(/Net after spending/)).textContent).toContain("+€1,067.66");
+  });
+
+  // Batch-A follow-up: a month of imported spending totals only read as a loss here.
+  // fails_when=an imported-only month shows "Net after spending −€…"
+  it("leaves the net line out for a month of imported spending only", async () => {
+    flow.current = { income_eur: 0, expenses_eur: 500 };
+    history.rows = [{ month: "2020-03-01" }];
+    search = { month: "2020-03" };
+    renderPage();
+    await waitFor(() => expect(from.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Net after spending/)).toBeNull();
+    history.rows = [];
+    search = {};
   });
 
   it("leaves the net line out for a month with no income or spending row", async () => {

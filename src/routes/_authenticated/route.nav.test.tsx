@@ -813,6 +813,183 @@ describe("phone top bar", () => {
   });
 });
 
+// Desktop sidebar hide/show: remembered per browser, keyboard and screen-reader friendly.
+describe("desktop sidebar toggle", () => {
+  const aside = () => document.querySelector("aside")!;
+  const main = () => document.querySelector("main")!;
+  const hideBtn = () => screen.getByRole("button", { name: "Hide sidebar" });
+  const showBtn = () => screen.getByRole("button", { name: "Show sidebar" });
+
+  it("hides the sidebar, remembers it, and hands focus to Show", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(hideBtn()).toHaveAttribute("aria-expanded", "true");
+      expect(hideBtn()).toHaveAttribute("aria-controls", aside().id);
+      expect(aside()).not.toHaveAttribute("inert");
+      expect(main().className).toContain("md:pl-64");
+      fireEvent.click(hideBtn());
+      // Out of reach for Tab and screen readers while slid away; the page takes the room.
+      expect(aside()).toHaveAttribute("inert");
+      expect(aside().className).toContain("-translate-x-full");
+      // polish-1 #9: and invisible once slid away, so no edge of it shows.
+      expect(aside().className).toMatch(/(^| )invisible( |$)/);
+      expect(main().className).not.toContain("md:pl-64");
+      // polish-1 #3: a gutter for the Show button, else it covers the page's heading.
+      expect(main().className).toContain("md:pl-14");
+      expect(showBtn()).toHaveAttribute("aria-expanded", "false");
+      expect(showBtn()).toHaveAttribute("aria-controls", aside().id);
+      expect(document.activeElement).toBe(showBtn());
+      expect(localStorage.getItem("alopex.sidebarHidden")).toBe("1");
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("starts hidden when this browser hid it, and Show brings it back with focus on Hide", () => {
+    rows.current = [];
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    renderLayout();
+    try {
+      expect(aside()).toHaveAttribute("inert");
+      fireEvent.click(showBtn());
+      expect(aside()).not.toHaveAttribute("inert");
+      expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
+      expect(document.activeElement).toBe(hideBtn());
+      expect(localStorage.getItem("alopex.sidebarHidden")).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("toggles with Cmd+B or Ctrl+B, but not while typing", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      fireEvent.keyDown(window, { key: "b", metaKey: true });
+      expect(aside()).toHaveAttribute("inert");
+      fireEvent.keyDown(window, { key: "B", ctrlKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      // Plain B, or B with other modifiers, does nothing.
+      fireEvent.keyDown(window, { key: "b" });
+      fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      const input = document.createElement("input");
+      document.body.append(input);
+      fireEvent.keyDown(input, { key: "b", metaKey: true });
+      expect(aside()).not.toHaveAttribute("inert");
+      input.remove();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  // polish-1 #8: fails_when=the shortcut pulls focus out of the page you're reading
+  it("leaves focus where it was when toggled from the page, and moves it off a hiding sidebar", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      const inPage = document.createElement("button");
+      main().append(inPage);
+      inPage.focus();
+      fireEvent.keyDown(inPage, { key: "b", metaKey: true });
+      expect(aside()).toHaveAttribute("inert");
+      expect(document.activeElement).toBe(inPage);
+      fireEvent.keyDown(inPage, { key: "b", metaKey: true });
+      expect(document.activeElement).toBe(inPage);
+      // From a sidebar link, hiding would strand focus in the inert sidebar: it goes to Show.
+      within(aside()).getAllByRole("link")[0]!.focus();
+      fireEvent.keyDown(document.activeElement!, { key: "b", ctrlKey: true });
+      expect(document.activeElement).toBe(showBtn());
+      inPage.remove();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  // polish-1 #12: fails_when=opening Settings puts focus on a link in the hidden (inert) sidebar
+  it("keeps focus out of the hidden sidebar when entering Settings", () => {
+    rows.current = [];
+    path.current = "/budgets";
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    const { rerender } = renderLayout();
+    try {
+      (document.activeElement as HTMLElement | null)?.blur();
+      path.current = "/settings/app";
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+      expect(aside()).not.toContainElement(document.activeElement as HTMLElement);
+    } finally {
+      path.current = "/";
+      localStorage.clear();
+    }
+  });
+
+  // polish-4 #1: visibility only waits while sliding out. Coming back it must switch at once, else
+  // the browser can't focus Hide (still "hidden" at the start of the slide) and focus drops to the
+  // page. fails_when=Enter on Show leaves keyboard focus on <body>
+  it("makes the sidebar visible at once when shown, and only after the slide when hidden", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(aside().className).not.toMatch(/transition-\[[^\]]*visibility/);
+      fireEvent.click(hideBtn());
+      expect(aside().className).toMatch(/transition-\[[^\]]*visibility/);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  // polish-4 #2: tablets (md+, touch) get the 44px minimum tap target; a mouse keeps the compact 32px.
+  it("gives Hide and Show a 44px tap target on touch screens", () => {
+    rows.current = [];
+    renderLayout();
+    try {
+      expect(hideBtn().className).toContain("pointer-coarse:size-11");
+      fireEvent.click(hideBtn());
+      expect(showBtn().className).toContain("pointer-coarse:size-11");
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("names the shortcut on the buttons", () => {
+    rows.current = [];
+    renderLayout();
+    expect(hideBtn()).toHaveAttribute("aria-keyshortcuts", "Meta+B Control+B");
+  });
+
+  // polish-1 #10: fails_when=hiding the desktop sidebar changes anything a phone shows
+  it("leaves the phone bars and page spacing as they are", () => {
+    rows.current = [];
+    const phoneParts = () => [
+      document.querySelector('[data-phone-bar="top"]')!.className,
+      document.querySelector('[data-phone-bar="bottom"]')!.className,
+      // The page's phone spacing; only its md: left padding may differ.
+      main().className.replace(/md:pl-\S+/, ""),
+    ];
+    const shown = renderLayout();
+    const before = phoneParts();
+    shown.unmount();
+    localStorage.setItem("alopex.sidebarHidden", "1");
+    renderLayout();
+    try {
+      expect(phoneParts()).toEqual(before);
+      // The Show button is desktop-only, like the sidebar it brings back.
+      expect(showBtn().className).toMatch(/(^| )hidden .*md:flex/);
+      // polish-1 #11: it sits on the page, so it hovers like the page, not the sidebar.
+      expect(showBtn().className).toContain("hover:bg-accent");
+      expect(showBtn().className).not.toContain("hover:bg-sidebar-accent");
+    } finally {
+      localStorage.clear();
+    }
+  });
+});
+
 // more-score M7: Settings and the way out shared one group; iOS sets the exit apart.
 // fails_when=Settings and Sign out sit in the same grouped list
 describe("More sheet way out", () => {

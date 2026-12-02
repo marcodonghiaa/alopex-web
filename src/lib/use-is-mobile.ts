@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 // Tailwind's `md` breakpoint: below it the app shows the mobile layout.
-const MOBILE_QUERY = "(max-width: 767px)";
+export const MOBILE_QUERY = "(max-width: 767px)";
 
 /** True while the media query matches; false on the server. */
 export function useMediaQuery(query: string): boolean {

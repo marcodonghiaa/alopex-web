@@ -265,6 +265,23 @@ describe("ValueHistoryChart", () => {
     dayPrices.mockImplementation((dates) => dates.map(() => new Map([["X", 100]])));
   });
 
+  // protects=no Value line swapped for the Return line a moment later; fails_when=the chart jumps
+  // from one line to the other while trades load
+  it("draws nothing while trades load, then the return", () => {
+    const { container, rerender } = render(
+      <ValueHistoryChart
+        history={chart}
+        title="Portfolio value"
+        perf={perf({ isPending: true })}
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    rerender(<ValueHistoryChart history={chart} title="Portfolio value" perf={perf()} />);
+    expect(screen.getByRole("img", { name: /^Return/ })).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
   it("waits for every day's prices before drawing the return", () => {
     dayPrices.mockImplementation((dates) => dates.map(() => undefined as never));
     render(<ValueHistoryChart history={chart} title="Portfolio value" perf={perf()} />);

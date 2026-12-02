@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const worthItBounds: Array<[string, string]> = [];
+// "column<value" filters other than the month bounds, per v_transactions_eur read.
+const txLt: Array<string> = [];
 let failTable: string | null = null;
 // v_spend_by_category_monthly rows by month ("2026-10-01").
 let spendByMonth: Record<string, Array<{ category: string | null; spend_eur: number }>> = {};
@@ -19,7 +21,10 @@ vi.mock("@/integrations/supabase/client", () => ({
       for (const m of ["select", "order", "is"]) q[m] = () => q;
       q["eq"] = (c: string, v: string) => (c === "month" && (filters["month"] = v), q);
       q["gte"] = (_c: string, v: string) => ((filters["gte"] = v), q);
-      q["lt"] = (_c: string, v: string) => ((filters["lt"] = v), q);
+      q["lt"] = (c: string, v: string) => (
+        c === "booking_date" ? (filters["lt"] = v) : txLt.push(`${c}<${v}`),
+        q
+      );
       q["limit"] = () => ((filters["limit"] = "1"), q);
       q["then"] = (resolve: (v: unknown) => void) => {
         if (filters["limit"]) return resolve({ data: sortingRows, error: null });
@@ -52,8 +57,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     hash,
     search,
     resetScroll,
+    className,
   }: {
     children: React.ReactNode;
+    className?: string;
     to?: string;
     hash?: string;
     search?: Record<string, string>;
@@ -64,6 +71,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
         search ? `/transactions?${new URLSearchParams(search).toString()}` : `${to}#${hash ?? ""}`
       }
       data-reset-scroll={String(resetScroll ?? true)}
+      className={className}
     >
       {children}
     </a>
@@ -199,16 +207,20 @@ describe("Spending page breakdown", () => {
     }
   });
 
-  // protects=spending history import is reachable from Spending, opening on spending;
-  // fails_when=the link goes away with the old Import page or lands on net worth
-  it("links to Settings › Import for past months, opened on spending", () => {
+  // S6 (native feel): importing is for months with nothing in them, so the link sits in the empty
+  // month (and Settings › Import), not as a stray caption under every month.
+  it("offers Settings › Import for past months in an empty month only", async () => {
     spendByMonth = { "2026-11-01": october };
     renderPage();
+    await screen.findAllByRole("link", { name: /%/ });
+    expect(screen.queryByRole("link", { name: /Import past months/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    await screen.findByText("No spending recorded for October 2026.");
     expect(
-      screen
-        .getByRole("link", { name: "Import past months from a spreadsheet" })
-        .getAttribute("href"),
-    ).toBe("/settings/import#spending");
+      screen.getByRole("link", { name: "Import past months from a spreadsheet" }),
+    ).toHaveAttribute("href", "/settings/import#spending");
+    // A link, not a caption: underlined before any hover (phones have none).
+    expect(screen.getByRole("link", { name: /Import past months/ })).toHaveClass("underline");
   });
 
   // iOS view (fonts): the label over the figure is set like Net Worth's "Year to date".
@@ -263,7 +275,7 @@ describe("Spending page breakdown", () => {
     );
   });
 
-  // The running month gets the same chip as any other: no "so far" wording.
+  // The running month gets the same chip as any other: no "so far" wording (Marco 2026-12-01).
   it("compares the running month the same way", async () => {
     spendByMonth = {
       "2026-11-01": october,
@@ -273,7 +285,37 @@ describe("Spending page breakdown", () => {
     const chip = await screen.findByRole("button", { name: "Show change as amount" });
     expect(chip).toHaveClass("text-positive");
     expect(screen.getByText("vs October")).toBeInTheDocument();
-    expect(screen.queryByText(/so far|already|all of/)).toBeNull();
+    expect(screen.queryByText(/so far|already|all of/i)).toBeNull();
+  });
+
+  // S4: the bar keeps the month once the month row has scrolled away, as on Activity.
+  it("puts the month in the phone top bar", async () => {
+    const slot = document.createElement("div");
+    slot.id = "phone-bar-title";
+    document.body.append(slot);
+    try {
+      spendByMonth = { "2026-11-01": october };
+      renderPage();
+      await screen.findAllByRole("link", { name: /%/ });
+      expect(slot).toHaveTextContent("Spending · Nov 2026");
+    } finally {
+      slot.remove();
+    }
+  });
+
+  // S7: on a desktop the list ran 960px wide, the name 790px from its amount.
+  it("keeps the page to the stripes' width", async () => {
+    spendByMonth = { "2026-11-01": october };
+    renderPage();
+    const [row] = await screen.findAllByRole("link", { name: /%/ });
+    expect(row!.closest(".max-w-2xl")).not.toBeNull();
+  });
+
+  // S11: loading looks like the page it turns into: figure, bar and rows.
+  it("loads in the page's shape", () => {
+    renderPage();
+    const loading = screen.getByLabelText("Loading spending");
+    expect(loading.querySelectorAll("[data-skeleton-row]")).toHaveLength(4);
   });
 
   it("shows no comparison when last month has no spend", async () => {
@@ -282,6 +324,20 @@ describe("Spending page breakdown", () => {
     await screen.findAllByRole("link");
     expect(screen.queryByText(/October/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Show change/ })).toBeNull();
+  });
+
+  // Back from a purchase opened in Activity returns to the month you were on, not this one.
+  it("keeps the month in the address", async () => {
+    window.history.replaceState(null, "", "/spending#top");
+    renderPage();
+    await screen.findByText("No spending recorded for November 2026.");
+    expect(window.location.search).toBe(""); // the current month keeps a bare address
+    await userEvent.click(screen.getAllByRole("button", { name: "Previous month" })[0]!);
+    await screen.findByText("No spending recorded for October 2026.");
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/spending?month=2026-10#top",
+    );
+    window.history.replaceState(null, "", "/");
   });
 
   it("offers the previous month when this one is empty", async () => {
@@ -324,30 +380,42 @@ describe("Spending page 'not worth it' card", () => {
     regretRows = [];
   });
 
-  it("titles the card with the total, closed until a category is tapped", async () => {
+  it("titles the card with the total", async () => {
     renderPage();
     const card = await screen.findByRole("region", { name: "Not worth it" });
-    expect(card).toHaveTextContent("Not worth it€42.00");
+    const title = within(card).getByRole("heading", { level: 2 });
+    expect(title).toHaveTextContent("Not worth it€42.00");
+    expect(title).toHaveClass("text-lg", "font-semibold");
     const row = screen.getByRole("button", { name: /Shopping/ });
-    expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).toHaveTextContent("2 purchases");
+    expect(row).toHaveClass("active:bg-accent");
+    expect(row).not.toHaveAttribute("aria-expanded");
     expect(screen.queryByText("Amazon")).toBeNull();
   });
 
-  it("opens a category to its purchases, newest first, each linking to Activity", async () => {
+  // S3: a group drills in to a sheet of standard rows, not a web accordion.
+  it("opens a category's purchases in a sheet, newest first, each linking to Activity", async () => {
     renderPage();
     const row = await screen.findByRole("button", { name: /Shopping/ });
+    expect(row).toHaveAttribute("aria-haspopup", "dialog");
     await userEvent.click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    const amazon = screen.getByText("Amazon").closest("a")!;
+    const sheet = await screen.findByRole("dialog", { name: "Shopping" });
+    const amazon = within(sheet).getByText("Amazon").closest("a")!;
     expect(amazon).toHaveAttribute("href", "/transactions?month=2026-11&highlight=r1");
     expect(amazon).toHaveTextContent("€30.00");
     // Activity scrolls to the row; the router's scroll-to-top must not undo it.
     expect(amazon).toHaveAttribute("data-reset-scroll", "false");
-    const items = screen
+    const items = within(sheet)
       .getAllByRole("link")
       .filter((a) => a.getAttribute("href")?.includes("highlight"));
     expect(items.map((a) => a.textContent?.startsWith("Amazon"))).toEqual([false, true]);
     expect(items[0]).toHaveTextContent("—");
+    expect(within(sheet).getByText("€42.00")).toBeInTheDocument();
+    // Activity can't show only the regretted ones: the way out names what it opens.
+    expect(within(sheet).queryByRole("link", { name: /Open in Activity/ })).toBeNull();
+    expect(within(sheet).getByRole("link", { name: /All Shopping in November/ })).toHaveAttribute(
+      "href",
+      "/transactions?category=Shopping&month=2026-11",
+    );
   });
 });

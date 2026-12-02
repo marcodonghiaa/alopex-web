@@ -6,7 +6,11 @@ const eq = vi.fn();
 const del = vi.fn(() => ({ eq }));
 const from = vi.fn(() => ({
   delete: del,
-  select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }),
+  select: () => ({
+    eq: () => ({
+      eq: () => ({ maybeSingle: async () => ({ data: null as { id: string } | null }) }),
+    }),
+  }),
 }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -26,6 +30,10 @@ const TEST_KEY =
   "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 const unsubscribe = vi.fn(async () => true);
+const urlKey = () =>
+  Uint8Array.from(atob(TEST_KEY.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) =>
+    c.charCodeAt(0),
+  );
 let current: {
   endpoint: string;
   unsubscribe: typeof unsubscribe;
@@ -111,6 +119,78 @@ describe("PushSubscribeButton", () => {
     fireEvent.click(await screen.findByRole("button"));
     await waitFor(() => expect(rpc).toHaveBeenCalled());
     expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  // H233: after the server's VAPID keys change, this browser's subscription (old key) can never
+  // get a push, but its row stayed, so the page kept saying "Check-ins enabled".
+  // fails_when=an old-key subscription shows as enabled, or isn't renewed when permission allows
+  it("H233 renews an old-key subscription on load when notifications are already allowed", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() });
+    current = {
+      endpoint: "https://push.example/old",
+      unsubscribe,
+      options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer },
+    };
+    render(<PushSubscribeButton />);
+    expect(await screen.findByText("Check-ins enabled")).toBeInTheDocument();
+    expect(eq).toHaveBeenCalledWith("endpoint", "https://push.example/old");
+    expect(unsubscribe).toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("claim_push_subscription", {
+      p_endpoint: "https://push.example/abc",
+      p_p256dh: "pk",
+      p_auth: "ak",
+    });
+  });
+
+  it("H233 offers to enable again, without asking, when an old-key subscription can't be renewed silently", async () => {
+    current = {
+      endpoint: "https://push.example/old",
+      unsubscribe,
+      options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer },
+    };
+    render(<PushSubscribeButton />);
+    expect(
+      await screen.findByRole("button", { name: "Enable purchase check-ins" }),
+    ).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(rpc).not.toHaveBeenCalled();
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(screen.queryByText("Check-ins enabled")).not.toBeInTheDocument();
+  });
+
+  it("H233 stays off and logs when renewing on load fails", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "offline" } });
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    current = {
+      endpoint: "https://push.example/old",
+      unsubscribe,
+      options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer },
+    };
+    render(<PushSubscribeButton />);
+    await waitFor(() => expect(log).toHaveBeenCalled());
+    expect(screen.queryByText("Check-ins enabled")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enable purchase check-ins" })).toBeInTheDocument();
+    log.mockRestore();
+  });
+
+  it("H233 shows enabled for a current-key subscription whose row exists, without renewing", async () => {
+    from.mockImplementationOnce(() => ({
+      delete: del,
+      select: () => ({
+        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "s1" } }) }) }),
+      }),
+    }));
+    current = {
+      endpoint: "https://push.example/abc",
+      unsubscribe,
+      options: { applicationServerKey: urlKey().buffer },
+    };
+    render(<PushSubscribeButton />);
+    expect(await screen.findByText("Check-ins enabled")).toBeInTheDocument();
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("keeps the subscription when the browser hides its key", async () => {
