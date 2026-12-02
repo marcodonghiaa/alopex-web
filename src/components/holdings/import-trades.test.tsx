@@ -1148,7 +1148,7 @@ describe("ImportTrades", () => {
         ["holding-keys", "stock"],
         ["holding-performance"],
         ["portfolio-latest"],
-        ["net-worth-daily"],
+        ["net-worth"],
       ]),
     );
   });

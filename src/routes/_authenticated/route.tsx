@@ -39,6 +39,7 @@ import { NavBadge } from "@/components/nav-badge";
 import { groupStreams, romeToday } from "@/lib/recurring";
 import { useRecurringStreams } from "@/lib/use-recurring-streams";
 import { useQuery } from "@tanstack/react-query";
+import { primeNetWorth } from "@/lib/net-worth-queries";
 import { fetchReviewCount, REVIEW_COUNT_KEY } from "@/lib/splitwise-sync";
 import { useHiddenPages } from "@/lib/hidden-pages";
 import {
@@ -59,7 +60,7 @@ import {
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, context }) => {
     // Sign-in sends the user back here, so a bank redirect (#bank_code=…) survives an expired
     // session. The hash waits in sessionStorage, not in `next`, so it never reaches the server.
     const toAuth = () => redirect({ to: "/auth", search: backHereSearch(location) });
@@ -77,6 +78,8 @@ export const Route = createFileRoute("/_authenticated")({
       if (!isDemoMode() && (await recoverySignIn())) throw redirect({ to: "/reset-password" });
       // Signed in with the password but not yet the authenticator code: the sign-in page asks for it.
       if (!isDemoMode() && (await needsMfaCode())) throw toAuth();
+      // The net worth this device saved last time, shown until the fresh one lands.
+      primeNetWorth(context.queryClient, data.session.user.id);
       return { user: data.session.user };
     } catch (err) {
       if (err instanceof Response) throw err;

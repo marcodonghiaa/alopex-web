@@ -38,7 +38,7 @@ function rpcError(error: { message: string; code?: string }): Error {
 // A type or balance change moves the accounts list and net worth.
 function refresh(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ["bank-accounts-latest"] });
-  void queryClient.invalidateQueries({ queryKey: ["net-worth-daily"] });
+  void queryClient.invalidateQueries({ queryKey: ["net-worth"] });
 }
 
 async function setType(uid: string, type: string): Promise<void> {

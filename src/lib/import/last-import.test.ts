@@ -49,9 +49,9 @@ describe("last import memory", () => {
 
 describe("refreshKeys", () => {
   it("lists only the queries each kind of import changes", () => {
-    expect(refreshKeys("net_worth")).toContainEqual(["net-worth-history"]);
+    expect(refreshKeys("net_worth")).toContainEqual(["net-worth"]);
     expect(refreshKeys("spend")).toContainEqual(["spend-by-category"]);
-    expect(refreshKeys("spend")).not.toContainEqual(["net-worth-history"]);
+    expect(refreshKeys("spend")).not.toContainEqual(["net-worth"]);
     expect(refreshKeys("spend")).toContainEqual(["welcome-facts"]);
     // Polish 3 #5: imported spending shows on the cash flow page too.
     expect(refreshKeys("spend")).toContainEqual(["cash-flow"]);
@@ -71,7 +71,7 @@ describe("refreshKeys", () => {
     ]) {
       expect(keys).toContainEqual([k]);
     }
-    expect(keys).not.toContainEqual(["net-worth-history"]);
+    expect(keys).not.toContainEqual(["net-worth"]);
   });
 
   it("keeps the Splitwise memory apart from the spreadsheet ones", () => {
