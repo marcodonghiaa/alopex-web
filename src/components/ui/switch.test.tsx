@@ -34,3 +34,19 @@ describe("Switch", () => {
     );
   });
 });
+
+// polish UX-1: on dark, the "on" track was see-through grey and read as disabled.
+// fails_when=the dark on/off tracks are translucent, or not far apart in lightness
+describe("Switch tracks on dark", () => {
+  it("are opaque and clearly apart", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/styles.css", "utf8");
+    const dark = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+    const l = (name: string) => {
+      const m = dark.match(new RegExp(`--switch-${name}: oklch\\(([\\d.]+) [\\d.]+ [\\d.]+\\);`));
+      expect(m, `--switch-${name} is opaque`).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(l("on") - l("off")).toBeGreaterThan(0.4);
+  });
+});

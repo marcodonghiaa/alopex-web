@@ -186,9 +186,10 @@
     --border: var(--hairline);
     --input: var(--rule);
     --ring: var(--ember);
-    /* Dark: the white knob needs a dimmer ink track to read as on (iOS: light knob, filled track). */
-    --switch-on: oklch(0.95 0.006 230 / 62%);
-    --switch-off: oklch(0.95 0.006 230 / 26%);
+    /* Dark: the white knob needs a dimmer ink track to read as on (iOS: light knob, filled track).
+       Opaque: a see-through track read as disabled. */
+    --switch-on: oklch(0.8 0.006 230);
+    --switch-off: oklch(0.34 0.008 240);
     --chart-1: oklch(0.9 0.03 240);
     --chart-2: oklch(0.8 0.04 240);
     --chart-3: oklch(0.68 0.05 240);
