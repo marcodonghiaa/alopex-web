@@ -908,6 +908,44 @@ describe("phone Back label", () => {
     }
   });
 
+  // polish F8: the popstate listener that tells a history step from a page push had no test.
+  // fails_when=Back onto a settings page names the page you came back from, or closing a sheet
+  // with Back counts as a page step
+  it("names the parent again after Back, and ignores a sheet closed with Back", () => {
+    const spy = historyLength(3);
+    const go = (to: string, rerender: (ui: React.ReactElement) => void) => {
+      path.current = to;
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+    };
+    try {
+      path.current = "/settings";
+      const { rerender } = renderLayout();
+      go("/settings/app", rerender);
+      go("/settings/import", rerender);
+      // Back: the browser is already elsewhere when popstate fires.
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      go("/settings/app", rerender);
+      expect(bar().getByRole("button", { name: /^Back/ })).toHaveAccessibleName("Back to Settings");
+      // A sheet closed with Back: same address, so the next page is a push on top of App.
+      window.history.pushState(null, "", "/settings/app");
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      go("/settings/import", rerender);
+      expect(bar().getByRole("button", { name: /^Back/ })).toHaveAccessibleName("Back to App");
+    } finally {
+      window.history.replaceState(null, "", "/");
+      spy.mockRestore();
+      path.current = "/";
+    }
+  });
+
   it("follows pushes and history steps", () => {
     expect(nextTrail([], "/", false)).toEqual(["/"]);
     expect(nextTrail(["/"], "/settings", false)).toEqual(["/", "/settings"]);
