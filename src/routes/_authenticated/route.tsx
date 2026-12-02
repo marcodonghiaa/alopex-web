@@ -178,6 +178,18 @@ export function phoneParent(pathname: string) {
   return "/";
 }
 
+/**
+ * The app pages behind this one, for the phone Back label: a page change pushes, a history step
+ * (`stepped`) cuts back to that page. A step to a page it never saw starts over, so the label
+ * never names a page Back won't go to.
+ */
+export function nextTrail(trail: Array<string>, pathname: string, stepped: boolean) {
+  if (trail.at(-1) === pathname) return trail;
+  if (!stepped) return [...trail, pathname];
+  const i = trail.lastIndexOf(pathname);
+  return i < 0 ? [pathname] : trail.slice(0, i + 1);
+}
+
 // The pages people open most from More come first; the rest keep their sidebar order.
 const MORE_FIRST = ["/accounts", "/subscriptions", "/splitwise"];
 const moreRank = (to: string) => {
@@ -314,6 +326,27 @@ function AuthenticatedLayout() {
     }
     void navigate({ to: phoneParent(pathname), replace: true });
   };
+  // iOS names where Back goes ("‹ Settings") on settings sub-pages, where the parent is a list.
+  const trail = useRef<Array<string>>([]);
+  const stepped = useRef(false);
+  if (trail.current.at(-1) !== pathname) {
+    trail.current = nextTrail(trail.current, pathname, stepped.current);
+    stepped.current = false;
+  }
+  useEffect(() => {
+    // Closing a sheet with Back is a history step on the same page: not a page step.
+    const onPop = () => {
+      if (window.location.pathname !== trail.current.at(-1)) stepped.current = true;
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const backTo =
+    window.history.length > 1
+      ? trail.current.at(-2)
+      : pathname !== "/settings" && phoneParent(pathname);
+  const backLabel =
+    isSettingsPath(pathname) && pathname !== "/settings" && backTo ? phoneTitle(backTo) : null;
   const page = useRef<HTMLElement>(null);
   useEdgeSwipeBack(page, pushed && !menuOpen, goBack, pathname);
   // iOS large titles: the top bar names the page only once its own large title has scrolled under.
@@ -538,10 +571,16 @@ function AuthenticatedLayout() {
             <button
               type="button"
               onClick={goBack}
-              aria-label="Back"
-              className="flex size-11 items-center justify-center rounded-full text-primary active:opacity-60"
+              aria-label={backLabel ? `Back to ${backLabel}` : "Back"}
+              className={cn(
+                "flex h-11 min-w-11 items-center text-primary active:opacity-60",
+                backLabel ? "pr-2" : "justify-center rounded-full",
+              )}
             >
-              <ChevronLeft className="size-7" strokeWidth={2.25} aria-hidden />
+              <ChevronLeft className="size-7 shrink-0" strokeWidth={2.25} aria-hidden />
+              {backLabel && (
+                <span className="-ml-1 max-w-28 truncate text-[1.0625rem]">{backLabel}</span>
+              )}
             </button>
           )}
         </div>
@@ -640,24 +679,26 @@ function AuthenticatedLayout() {
               </div>
             ))}
 
-            {/* Settings, then the way out last and apart; the email says whose data this is. */}
+            {/* Settings, then the way out in its own group, last; the email says whose data this is. */}
+            <GroupedList>
+              <Link
+                to="/settings"
+                replace
+                onClick={(e) => closeMenuTo(e, "/settings")}
+                // Lit on every settings page, Rules included (it lives in Personalization).
+                aria-current={inSettings ? "page" : undefined}
+                className={inSettings ? SHEET_ROW_ACTIVE : SHEET_ROW}
+              >
+                <Icon name="settings" className="size-5 shrink-0" />
+                Settings
+                <ChevronRight
+                  aria-hidden
+                  className="ml-auto size-4 shrink-0 text-muted-foreground"
+                />
+              </Link>
+            </GroupedList>
             <div>
               <GroupedList>
-                <Link
-                  to="/settings"
-                  replace
-                  onClick={(e) => closeMenuTo(e, "/settings")}
-                  // Lit on every settings page, Rules included (it lives in Personalization).
-                  aria-current={inSettings ? "page" : undefined}
-                  className={inSettings ? SHEET_ROW_ACTIVE : SHEET_ROW}
-                >
-                  <Icon name="settings" className="size-5 shrink-0" />
-                  Settings
-                  <ChevronRight
-                    aria-hidden
-                    className="ml-auto size-4 shrink-0 text-muted-foreground"
-                  />
-                </Link>
                 {demo ? (
                   <a href={GET_YOUR_OWN_URL} className={SHEET_ROW}>
                     <Download className="size-5 shrink-0" />
@@ -692,7 +733,16 @@ function AuthenticatedLayout() {
         )}
       >
         <Outlet />
-        <footer className="mx-auto max-w-5xl px-4 pb-8 sm:px-8 md:pb-12">
+        {/* Phone settings sub-pages are lists in a stack, as in iOS Settings: no app footer under
+            them (the Settings list keeps it). */}
+        <footer
+          className={cn(
+            "mx-auto px-4 pb-8 sm:px-8 md:pb-12",
+            // Settings pages are one narrower column: the footer lines up with it (Rules is wide).
+            inSettings && pathname !== "/rules" ? "max-w-2xl" : "max-w-5xl",
+            inSettings && pathname !== "/settings" && "max-md:hidden",
+          )}
+        >
           <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-start sm:justify-between">
             <TrustNote />
             <MadeWith />

@@ -50,4 +50,25 @@ describe("MenuPagesSection", () => {
     expect(income).not.toBeChecked();
     setPageHidden("/income", false);
   });
+
+  // Settings regroup: the explanation is a muted footnote under the rows, not a preamble.
+  it("puts the explanation under the list, with no width cap", () => {
+    render(<MenuPagesSection />);
+    const region = screen.getByRole("region", { name: "Pages in the menu" });
+    expect(region).toHaveAttribute("id", "menu-pages");
+    const note = screen.getByText(/Turn off what you don't use/);
+    expect(note).toHaveClass("text-xs", "text-muted-foreground");
+    const list = screen.getByRole("switch", { name: "Budgets" }).closest(".rounded-lg")!;
+    expect(list.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(region.querySelector("[class*='max-w-']")).toBeNull();
+  });
+
+  it("drops the width cap from the storage alert too", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    render(<MenuPagesSection />);
+    fireEvent.click(screen.getByRole("switch", { name: "Income" }));
+    expect(screen.getByRole("alert").className).not.toMatch(/max-w-/);
+  });
 });

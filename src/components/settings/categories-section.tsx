@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { GroupedList } from "@/components/ui/grouped-list";
 import { CategoryAvatar } from "@/components/category-avatar";
+import { PhoneBarAction } from "@/components/phone-bar-action";
+import { SettingsGroup } from "./settings-group";
 import { CategoryEditor, type EditTarget } from "./category-editor";
 
 // Your categories: add your own, give any of them an icon and a colour, hide built-in ones you
@@ -61,14 +64,17 @@ export function CategoriesSection() {
   const everyCategory = [...builtIn, ...own].map((c) => ({ name: c, hidden: hidden.has(c) }));
 
   return (
-    <section
+    <SettingsGroup
       id="categories"
-      aria-labelledby="categories-heading"
-      className="scroll-mt-20 md:scroll-mt-6"
+      title="Categories"
+      footer={
+        !isError &&
+        available &&
+        !isPending &&
+        !looksAvailable &&
+        "Icons, colours and moving transactions when you delete a category need a database update: run supabase db push --linked in the backend."
+      }
     >
-      <h2 id="categories-heading" className="mb-4 text-lg font-semibold text-foreground">
-        Categories
-      </h2>
       {isError ? (
         <p role="alert" className="text-sm text-muted-foreground">
           Couldn't load categories. Check your connection and reload the page.
@@ -80,12 +86,28 @@ export function CategoriesSection() {
         </p>
       ) : (
         <div className="space-y-4">
-          <form onSubmit={add} className="flex gap-2">
+          {looksAvailable && (
+            <PhoneBarAction>
+              <button
+                type="button"
+                aria-label="New category"
+                aria-haspopup="dialog"
+                onClick={() => setEditing({ kind: "new", name: "" })}
+                className="flex size-11 items-center justify-center rounded-full text-primary active:opacity-60"
+              >
+                <Plus aria-hidden className="size-6" strokeWidth={2.25} />
+              </button>
+            </PhoneBarAction>
+          )}
+          {/* Phone adds from the top bar's + once the editor can; the old backend has no editor. */}
+          <form onSubmit={add} className={`flex gap-2 ${looksAvailable ? "max-md:hidden" : ""}`}>
             <Input
               aria-label="New category"
               placeholder="New category"
               value={name}
               maxLength={MAX_CATEGORY_NAME}
+              autoCapitalize="words"
+              enterKeyHint="done"
               onChange={(e) => setName(e.target.value)}
               className="flex-1 px-4"
             />
@@ -103,6 +125,27 @@ export function CategoriesSection() {
               {[...builtIn, ...own].map((c) => {
                 const isOwn = !builtIn.includes(c);
                 const isHidden = hidden.has(c);
+                // The whole row drills into the editor, where Show in pickers and Delete… live.
+                if (looksAvailable)
+                  return (
+                    <li key={c}>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${c}${isHidden ? ", hidden" : ""}`}
+                        onClick={() => setEditing({ kind: "edit", name: c, hidden: isHidden })}
+                        className="flex min-h-12 w-full items-center gap-3 px-4 py-1 text-left transition-colors hover:bg-accent active:bg-accent"
+                      >
+                        <CategoryAvatar category={c} size="sm" />
+                        <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-foreground">
+                          {c}
+                        </span>
+                        {isHidden && (
+                          <span className="text-[0.9375rem] text-muted-foreground">Hidden</span>
+                        )}
+                        <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+                      </button>
+                    </li>
+                  );
                 return (
                   <li key={c} className="flex min-h-12 items-center gap-3 px-4 py-1">
                     <CategoryAvatar category={c} size="sm" />
@@ -112,16 +155,14 @@ export function CategoriesSection() {
                       {c}
                     </span>
                     {isOwn ? (
-                      looksAvailable ? null : (
-                        <Button
-                          variant="ghost"
-                          className="px-3"
-                          disabled={busy}
-                          onClick={() => remove.mutate(c)}
-                        >
-                          Delete
-                        </Button>
-                      )
+                      <Button
+                        variant="ghost"
+                        className="px-3"
+                        disabled={busy}
+                        onClick={() => remove.mutate(c)}
+                      >
+                        Delete
+                      </Button>
                     ) : ALWAYS_SHOWN.includes(c) ? null : isHidden ? (
                       <Button
                         variant="ghost"
@@ -142,28 +183,11 @@ export function CategoriesSection() {
                         Hide
                       </Button>
                     )}
-                    {looksAvailable && (
-                      <Button
-                        variant="ghost"
-                        className="px-3"
-                        disabled={busy}
-                        aria-label={`Edit ${c}`}
-                        onClick={() => setEditing({ kind: "edit", name: c, hidden: isHidden })}
-                      >
-                        Edit
-                      </Button>
-                    )}
                   </li>
                 );
               })}
             </ul>
           </GroupedList>
-          {!isPending && !looksAvailable && (
-            <p className="text-sm text-muted-foreground">
-              Icons, colours and moving transactions when you delete a category need a database
-              update: run supabase db push --linked in the backend.
-            </p>
-          )}
           {editing && (
             <CategoryEditor
               key={editing.kind + editing.name}
@@ -174,6 +198,6 @@ export function CategoriesSection() {
           )}
         </div>
       )}
-    </section>
+    </SettingsGroup>
   );
 }

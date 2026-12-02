@@ -14,13 +14,21 @@ import {
 } from "@/components/health/health-section";
 import { isDemoMode } from "@/lib/demo/mode";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ImportWizard } from "@/components/import/import-wizard";
+import { IMPORT_HISTORY_KEY, ImportWizard } from "@/components/import/import-wizard";
+import { useIsMutating } from "@tanstack/react-query";
 import { ImportStatement } from "@/components/transactions/import-statement";
+import { SettingsGroup } from "@/components/settings/settings-group";
+import { GroupedList } from "@/components/ui/grouped-list";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useMediaQuery } from "@/lib/use-is-mobile";
+import type { ImportKind } from "@/lib/import/commit";
+import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 
 /** /settings on a phone: the list of sections (desktop goes straight to Overview). */
 export function SettingsIndexPage() {
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-8 md:py-12">
+    <div className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-8 md:py-12">
       <h1 className="ios-large-title">Settings</h1>
       <SettingsMenuList />
     </div>
@@ -94,39 +102,76 @@ export function AccountSettingsPage() {
   );
 }
 
+// The history import's start, from the links on Net worth (#net-worth) and Spending (#spending).
+const HASH_KIND: Record<string, ImportKind | undefined> = {
+  "net-worth": "net_worth",
+  spending: "spend",
+};
+
+const ROW =
+  "flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-[0.9375rem] text-foreground transition-colors hover:bg-accent active:bg-accent";
+const Chevron = () => (
+  <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+);
+
 /** Every import in one place; each page links here (Activity also opens the statement import). */
 export function ImportSettingsPage() {
-  // Spending links here with #spending, so the wizard opens on spending.
   const hash = useRouterState({ select: (st) => st.location.hash });
+  const [history, setHistory] = useState(() => HASH_KIND[hash]);
+  const [statement, setStatement] = useState(false);
+  const wide = useMediaQuery("(min-width: 768px)");
+  const importing = useIsMutating({ mutationKey: IMPORT_HISTORY_KEY }) > 0;
+  const rowButton = (label: string, onClick: () => void) => (
+    <button type="button" aria-haspopup="dialog" onClick={onClick} className={ROW}>
+      <span className="flex-1">{label}</span>
+      <Chevron />
+    </button>
+  );
+  const rowLink = (label: string, to: "/portfolio" | "/crypto" | "/splitwise") => (
+    <Link to={to} className={ROW}>
+      <span className="flex-1">{label}</span>
+      <Chevron />
+    </Link>
+  );
   return (
     <SettingsPageFrame title="Import">
-      <section className="rounded-2xl border bg-card p-5 card-ring">
-        <h2 className="text-lg font-semibold text-foreground">Bank statement</h2>
-        <p className="mt-1 mb-3 text-sm text-muted-foreground">
-          Transactions from a CSV or PDF your bank gives you. Duplicates are skipped.
-        </p>
-        <ImportStatement label="Import a statement" />
-      </section>
-      <section id={hash === "spending" ? "spending" : "net-worth"}>
-        <h2 className="mb-3 text-lg font-semibold text-foreground">
-          Monthly history from a spreadsheet
-        </h2>
-        <ImportWizard key={hash} initialKind={hash === "spending" ? "spend" : "net_worth"} />
-      </section>
-      <p className="text-sm text-muted-foreground">
-        Trades import on{" "}
-        <Link
-          to="/portfolio"
-          className="font-medium text-primary underline-offset-4 hover:underline"
+      <SettingsGroup
+        id="import-sources"
+        title="Import from"
+        footer="Trades import from the + on Portfolio and Crypto. Statements and trades skip what's already saved; history replaces the months it covers."
+      >
+        <GroupedList>
+          {rowButton("Bank statement", () => setStatement(true))}
+          {rowButton("Net worth history", () => setHistory("net_worth"))}
+          {rowButton("Spending history", () => setHistory("spend"))}
+          {rowLink("Stock trades", "/portfolio")}
+          {rowLink("Crypto trades", "/crypto")}
+          {rowLink("Splitwise", "/splitwise")}
+        </GroupedList>
+      </SettingsGroup>
+      {/* The row above is its trigger, so the dialog's own stays hidden. */}
+      <ImportStatement open={statement} onOpenChange={setStatement} triggerClassName="hidden" />
+      {/* Not while an import or undo runs: closing would drop it mid-way (as the statement dialog). */}
+      <Sheet open={!!history} onOpenChange={(open) => !open && !importing && setHistory(undefined)}>
+        <SheetContent
+          side={wide ? "right" : "bottom"}
+          aria-describedby={undefined}
+          closeDisabled={importing}
+          className={
+            wide
+              ? "gap-0 overflow-y-auto bg-background p-6 sm:max-w-xl [&>button]:size-11"
+              : "max-h-[88dvh] gap-0 overflow-y-auto rounded-t-xl border-0 bg-background px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] [&>button]:size-11"
+          }
         >
-          Portfolio
-        </Link>{" "}
-        and{" "}
-        <Link to="/crypto" className="font-medium text-primary underline-offset-4 hover:underline">
-          Crypto
-        </Link>
-        , under your holdings. Splitwise has its own page.
-      </p>
+          {!wide && (
+            <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-md bg-muted-foreground/40" />
+          )}
+          <SheetHeader className="mb-4 text-left">
+            <SheetTitle className="text-xl">Import history</SheetTitle>
+          </SheetHeader>
+          {history && <ImportWizard key={history} initialKind={history} />}
+        </SheetContent>
+      </Sheet>
     </SettingsPageFrame>
   );
 }

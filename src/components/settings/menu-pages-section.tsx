@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { GroupedList } from "@/components/ui/grouped-list";
+import { SettingsGroup } from "@/components/settings/settings-group";
 import { Switch } from "@/components/ui/switch";
 import { HIDEABLE_PAGES, setPageHidden, useHiddenPages } from "@/lib/hidden-pages";
 
@@ -9,15 +10,12 @@ export function MenuPagesSection() {
   const hidden = useHiddenPages();
   const [failed, setFailed] = useState(false);
   return (
-    <section aria-labelledby="menu-pages-heading">
-      <h2 id="menu-pages-heading" className="text-lg font-semibold text-foreground">
-        Pages in the menu
-      </h2>
-      <p className="mt-1 mb-4 text-sm text-muted-foreground">
-        Turn off what you don&apos;t use. Its data stays, and links to it still work. Only on this
-        device.
-      </p>
-      <GroupedList className="max-w-xl">
+    <SettingsGroup
+      id="menu-pages"
+      title="Pages in the menu"
+      footer="Turn off what you don't use. Its data stays, and links to it still work. Only on this device."
+    >
+      <GroupedList>
         {Object.entries(HIDEABLE_PAGES).map(([path, label]) => {
           const on = !hidden.includes(path);
           return (
@@ -32,10 +30,10 @@ export function MenuPagesSection() {
         })}
       </GroupedList>
       {failed && (
-        <Alert className="mt-3 max-w-xl">
+        <Alert className="mt-3">
           Couldn&apos;t save on this device: the browser blocks site storage.
         </Alert>
       )}
-    </section>
+    </SettingsGroup>
   );
 }

@@ -116,6 +116,8 @@ describe("settings pages", () => {
     expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveClass("py-8");
     unmount();
     render(<AppSettingsPage />);
-    expect(screen.getByRole("heading", { level: 1 }).closest(".max-w-5xl")).toHaveClass("py-8");
+    expect(screen.getByRole("heading", { level: 1 }).closest("[class*='max-w-']")).toHaveClass(
+      "py-8",
+    );
   });
 });

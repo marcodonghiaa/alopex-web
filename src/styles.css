@@ -126,6 +126,9 @@
   --input: var(--rule);
   /* Focus ring: --ember is 2.9:1 on the light page; WCAG 1.4.11 asks 3:1 */
   --ring: var(--ember-text);
+  /* Switch track: ink when on, as every control (DESIGN One Tint Rule). */
+  --switch-on: var(--primary);
+  --switch-off: oklch(0.17 0.012 240 / 45%);
   /* Categorical: one hue, low chroma, ordered by lightness (rank 1 = darkest) */
   --chart-1: oklch(0.3 0.03 240);
   --chart-2: oklch(0.42 0.04 240);
@@ -183,6 +186,10 @@
     --border: var(--hairline);
     --input: var(--rule);
     --ring: var(--ember);
+    /* Dark: the white knob needs a dimmer ink track to read as on (iOS: light knob, filled track).
+       Opaque: a see-through track read as disabled. */
+    --switch-on: oklch(0.8 0.006 230);
+    --switch-off: oklch(0.34 0.008 240);
     --chart-1: oklch(0.9 0.03 240);
     --chart-2: oklch(0.8 0.04 240);
     --chart-3: oklch(0.68 0.05 240);

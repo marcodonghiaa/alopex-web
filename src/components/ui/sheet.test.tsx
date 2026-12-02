@@ -179,3 +179,23 @@ describe("Sheet close button", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
+
+// polish F7: on a phone the category editor's X looked live while saving, but did nothing.
+// fails_when=a sheet that won't close keeps a full-strength X, or one that can close dims it
+describe("Sheet close button while it can't close", () => {
+  it.each([
+    [true, "true"],
+    [false, null],
+  ])("closeDisabled=%s dims the X and marks it disabled", (closeDisabled, aria) => {
+    render(
+      <Sheet open>
+        <SheetContent aria-describedby={undefined} closeDisabled={closeDisabled}>
+          <SheetTitle>Edit</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    const x = screen.getByRole("button", { name: "Close" });
+    expect(x.getAttribute("aria-disabled")).toBe(aria);
+    expect(x.classList.contains("opacity-30")).toBe(closeDisabled);
+  });
+});

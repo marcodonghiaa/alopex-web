@@ -141,6 +141,41 @@ describe("HealthSection", () => {
     expect(screen.getByText("USD sync")).toHaveClass("text-sm", "font-normal");
     // polish-4 A4: the chevron holds still under reduced motion.
     expect(fineco!.querySelector("summary svg")).toHaveClass("motion-reduce:transition-none");
+    // Settings regroup M4: a disclosure, not a drill-in: a down chevron that flips when open.
+    for (const details of [fineco!, revolut!]) {
+      const chevron = details.querySelector("summary svg")!;
+      expect(chevron).toHaveClass("lucide-chevron-down", "group-open:rotate-180");
+      expect(chevron).not.toHaveClass("lucide-chevron-right");
+    }
+    // Press feedback runs to the list's edge (the list has px-5).
+    expect(fineco!.querySelector("summary")).toHaveClass(
+      "-mx-5",
+      "px-5",
+      "active:bg-accent",
+      "hover:bg-accent",
+    );
+  });
+
+  // Settings regroup M4: the count is a muted footnote under the list, in both forms.
+  it("says all connections are fine under the list when nothing needs attention", async () => {
+    accountsResult = {
+      data: [{ ...staleAccount, snapshot_date: new Date().toISOString().slice(0, 10) }],
+      error: null,
+    };
+    renderWith(<HealthSection />);
+    const note = await screen.findByText("All connections fine.");
+    expect(note).toHaveClass("text-xs", "text-muted-foreground");
+    expect(screen.queryByText(/need(s)? attention\./)).toBeNull();
+  });
+
+  it("counts several checks in the footnote", async () => {
+    accountsResult = {
+      data: [staleAccount, { ...staleAccount, uid: "a2", currency: "USD" }],
+      error: null,
+    };
+    renderWith(<HealthSection />);
+    expect(await screen.findByText("2 need attention.")).toHaveClass("text-muted-foreground");
+    expect(screen.getByRole("region", { name: "Health" })).toHaveAttribute("id", "health");
   });
 
   // polish-5 audit #9B: the plural form of the group's count.
@@ -158,6 +193,8 @@ describe("HealthSection", () => {
     renderWith(<HealthSection />);
     expect(await screen.findByText(/Nothing to check yet/)).toBeInTheDocument();
     expect(screen.queryByText("Push notifications")).not.toBeInTheDocument();
+    // Nothing checked is not "all fine".
+    expect(screen.queryByText("All connections fine.")).toBeNull();
   });
 
   it("shows why the accounts failed to load", async () => {
@@ -215,5 +252,7 @@ describe("GetTheAppSection", () => {
 it("NotificationsSection is phone-only", async () => {
   support = "install";
   renderWith(<NotificationsSection />);
-  expect(await screen.findByRole("region", { name: "Notifications" })).toHaveClass("md:hidden");
+  const region = await screen.findByRole("region", { name: "Notifications" });
+  expect(region).toHaveClass("scroll-mt-20", "md:hidden");
+  expect(region).toHaveAttribute("id", "notifications");
 });

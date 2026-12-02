@@ -2,10 +2,14 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 // White list on the snow ground (DESIGN.md "Grouped Lists"): 8px corners, hairline dividers, no outline.
+// The corners clip, so a row's focus outline is drawn inset, inside the row, or it would be cut off.
 export function GroupedList({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("divide-y divide-hairline overflow-hidden rounded-lg bg-card", className)}
+      className={cn(
+        "divide-y divide-hairline overflow-hidden rounded-lg bg-card [&_:focus-visible]:-outline-offset-2 [&_:focus-within]:-outline-offset-2",
+        className,
+      )}
       {...props}
     />
   );

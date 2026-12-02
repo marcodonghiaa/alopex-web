@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PushSubscribeButton } from "@/components/push-subscribe";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { plural } from "@/lib/plural";
 import {
   attentionCount,
@@ -13,6 +13,7 @@ import {
 import { useHealth } from "./use-health";
 import { Alert } from "@/components/ui/alert";
 import { GroupedList } from "@/components/ui/grouped-list";
+import { SettingsGroup } from "@/components/settings/settings-group";
 
 const DOT: Record<HealthState, string> = {
   ok: "bg-positive", // green when fine (iOS view board)
@@ -100,7 +101,8 @@ function BankGroup({
   return (
     <li>
       <details open={attention > 0} className="group">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-4 [&::-webkit-details-marker]:hidden">
+        {/* Pressed state runs to the list's edge (it has px-5), like a drill-in row's. */}
+        <summary className="-mx-5 flex min-h-11 cursor-pointer list-none items-center gap-3 px-5 py-4 transition-colors hover:bg-accent active:bg-accent [&::-webkit-details-marker]:hidden">
           <span
             role="img"
             aria-label={STATE_LABEL[item.state]}
@@ -115,9 +117,10 @@ function BankGroup({
                 : `${attention} need${attention === 1 ? "s" : ""} attention`}
             </span>
           </span>
-          <ChevronRight
+          {/* Opens in place, so a down chevron, not a drill-in's right one. */}
+          <ChevronDown
             aria-hidden
-            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
           />
         </summary>
         <ul className="divide-y divide-hairline border-t border-hairline pl-5.5">
@@ -152,28 +155,30 @@ function RowList({ items }: { items: Array<HealthItem> }) {
 export function HealthSection() {
   const { accounts, rows } = useHealth();
   const attention = attentionCount(rows);
+  const loaded = !accounts.isPending && !accounts.isError;
 
   return (
-    <section id="health" aria-labelledby="health-heading" className="scroll-mt-20 md:scroll-mt-6">
-      <h2 id="health-heading" className="text-lg font-semibold text-foreground">
-        Health
-      </h2>
-      {/* Rows run worst first; the count is all the preamble it needs. */}
-      <p className="mt-1 mb-4 min-h-5 text-sm font-medium text-foreground">
-        {!accounts.isPending &&
-          !accounts.isError &&
-          `${attention} need${attention === 1 ? "s" : ""} attention.`}
-      </p>
-
+    <SettingsGroup
+      id="health"
+      title="Health"
+      // Rows run worst first; the count under them is all the summary they need.
+      footer={
+        loaded &&
+        rows.length > 0 &&
+        (attention === 0
+          ? "All connections fine."
+          : `${attention} need${attention === 1 ? "s" : ""} attention.`)
+      }
+    >
       {accounts.isError && (
         <Alert className="mb-4">Couldn't load your accounts: {accounts.error.message}</Alert>
       )}
 
       {rows.length > 0 && <RowList items={groupByBank(rows)} />}
-      {!accounts.isPending && !accounts.isError && rows.length === 0 && (
+      {loaded && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">Nothing to check yet. Connect a bank first.</p>
       )}
-    </section>
+    </SettingsGroup>
   );
 }
 
@@ -185,16 +190,9 @@ export function NotificationsSection() {
   const { push } = useHealth();
   if (!push) return null;
   return (
-    <section
-      id="notifications"
-      aria-labelledby="notifications-heading"
-      className="scroll-mt-20 md:hidden"
-    >
-      <h2 id="notifications-heading" className="mb-4 text-lg font-semibold text-foreground">
-        Notifications
-      </h2>
+    <SettingsGroup id="notifications" title="Notifications" className="scroll-mt-20 md:hidden">
       <RowList items={[push]} />
-    </section>
+    </SettingsGroup>
   );
 }
 
