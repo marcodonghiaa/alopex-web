@@ -112,3 +112,23 @@ describe("Portfolio groups by screen width", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("Portfolio page loader", () => {
+  // protects=its requests start while the page's code loads; fails_when=the loader is dropped and
+  // the requests wait for the page to render
+  it("starts the page's requests before it renders", () => {
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue();
+    const loader = Route.options.loader as (a: { context: { queryClient: QueryClient } }) => void;
+    loader({ context: { queryClient } });
+    expect(prefetch.mock.calls.map(([o]) => o)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ queryKey: ["net-worth"] }),
+        expect.objectContaining({ queryKey: ["portfolio-latest"] }),
+        expect.objectContaining({ queryKey: ["holding-performance"] }),
+        expect.objectContaining({ queryKey: ["holding-trades"] }),
+        expect.objectContaining({ queryKey: ["investment-events"] }),
+      ]),
+    );
+  });
+});

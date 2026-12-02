@@ -1,6 +1,6 @@
 import { formatQuantity } from "@/lib/locale";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { CoinAvatar } from "@/components/coin-avatar";
 import { colorsForAssets } from "@/lib/crypto-colors";
@@ -22,7 +22,13 @@ import { EmptyState } from "@/components/empty-state";
 import { useValueHistory } from "@/lib/use-value-history";
 import { tradesMatchHeld } from "@/lib/trades";
 import { splitSmallBalances } from "@/lib/small-balances";
-import { usePerformance, useStartPrices } from "@/lib/use-performance";
+import {
+  PRICES_STALE,
+  prefetchPerformance,
+  usePerformance,
+  useStartPrices,
+} from "@/lib/use-performance";
+import { netWorthQuery } from "@/lib/net-worth-queries";
 import { InvestmentIncome } from "@/components/holdings/investment-income";
 import {
   PerformanceNotice,
@@ -51,6 +57,13 @@ export const Route = createFileRoute("/_authenticated/crypto")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  // Started as the route opens, in parallel with the page's code.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(netWorthQuery);
+    void context.queryClient.prefetchQuery(cryptoQuery);
+    void context.queryClient.prefetchQuery(unpricedQuery);
+    prefetchPerformance(context.queryClient);
+  },
   component: CryptoPage,
 });
 
@@ -137,13 +150,21 @@ function groupBySymbol(rows: Array<CryptoRow>): Array<AssetGroup> {
   return Array.from(bySymbol.values()).sort((a, b) => b.valueEur - a.valueEur);
 }
 
+const cryptoQuery = queryOptions({
+  queryKey: ["crypto-latest"],
+  queryFn: fetchCrypto,
+  staleTime: PRICES_STALE,
+});
+const unpricedQuery = queryOptions({
+  queryKey: ["coinbase-unpriced"],
+  queryFn: fetchUnpriced,
+  staleTime: PRICES_STALE,
+});
+
 function CryptoPage() {
-  const query = useQuery({
-    queryKey: ["crypto-latest"],
-    queryFn: fetchCrypto,
-  });
+  const query = useQuery(cryptoQuery);
   // A failed read (or a backend without the list yet) just shows no note.
-  const unpriced = useQuery({ queryKey: ["coinbase-unpriced"], queryFn: fetchUnpriced }).data ?? [];
+  const unpriced = useQuery(unpricedQuery).data ?? [];
 
   // Sold coins (amount 0) drop out; values follow an amount edited since the last price sync.
   const rows = useMemo(
@@ -185,7 +206,7 @@ function CryptoPage() {
   // Scrubbing shows that day's value; otherwise today's, from the coins below.
   const history = useValueHistory("crypto_total_eur", totalEur);
   const { scrubbed } = history;
-  const perf = usePerformance(history.chartData.at(-1)?.snapshot_date, "crypto");
+  const perf = usePerformance("crypto");
   const startPrices = useStartPrices(history.first?.snapshot_date, "crypto");
 
   return (

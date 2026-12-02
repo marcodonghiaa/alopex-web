@@ -1736,3 +1736,20 @@ describe("fake client: net_worth_series", () => {
     expect(data.history.length + data.reconstructed.length).toBeGreaterThan(0);
   });
 });
+
+// protects=the demo's Return line, which asks for all its days at once; fails_when=the demo chart
+// stays empty because the one-request function is missing from the fake backend
+describe("holding_performance_days", () => {
+  it("gives each day the rows holding_performance gives for it", async () => {
+    const c = createFakeClient(new Date("2026-11-20T12:00:00Z"));
+    const days = ["2026-09-01", "2026-10-15"];
+    const { data, error } = await c.rpc("holding_performance_days", { p_days: days });
+    expect(error).toBeNull();
+    const byDay = data as unknown as Record<string, unknown>;
+    expect(Object.keys(byDay)).toEqual(days);
+    for (const day of days) {
+      expect(byDay[day]).toEqual((await c.rpc("holding_performance", { p_from: day })).data);
+    }
+    expect((byDay["2026-09-01"] as Array<unknown>).length).toBeGreaterThan(0);
+  });
+});
