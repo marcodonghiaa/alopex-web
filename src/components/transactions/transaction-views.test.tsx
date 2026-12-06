@@ -250,6 +250,50 @@ describe("polish-5 #14 long descriptions on desktop", () => {
   });
 });
 
+// protects=a click anywhere on a desktop row opens the edit sheet, Enter on the focused row too,
+// while the checkbox and inline controls keep their own job; fails_when=a plain cell click or Enter
+// does nothing, or the checkbox/rename click also opens the sheet
+describe("Desktop row opens on any click", () => {
+  const setup = () => {
+    const onOpenChange = vi.fn();
+    const p: TransactionViewProps = {
+      ...props(),
+      tx: { ...props().tx, account_uid: "acc", entry_reference: "bank-1" },
+      onOpenChange,
+    };
+    render(
+      <table>
+        <tbody>
+          <TransactionRowView {...p} />
+        </tbody>
+      </table>,
+    );
+    return { onOpenChange, p };
+  };
+  it("opens from the amount cell", async () => {
+    const { onOpenChange } = setup();
+    await userEvent.click(screen.getByRole("row").querySelectorAll("td")[2]!);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
+  it("opens on Enter when the row is focused", async () => {
+    const { onOpenChange } = setup();
+    screen.getByRole("row").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
+  it("checkbox selects without opening", async () => {
+    const { onOpenChange, p } = setup();
+    await userEvent.click(screen.getByRole("checkbox"));
+    expect(p.onToggleSelect).toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+  it("rename button does not open the edit sheet", async () => {
+    const { onOpenChange } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Rename Dinner" }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
 // protects=the table drops the account badge when every row is from one account, and an open
 // "worth it?" is a one-line hint (answered in the sheet), so rows keep one height;
 // fails_when=the badge shows with one account, hides with several, or Yes/No buttons are inline

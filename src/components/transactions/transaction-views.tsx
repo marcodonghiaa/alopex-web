@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import {
   ChevronRight,
   MoreHorizontal,
@@ -431,6 +431,8 @@ export function DayHeaderRow({ day, colSpan }: { day: string | null; colSpan: nu
   );
 }
 
+const ROW_CONTROLS = "button,a,input,label,select,textarea,[role=button],[role=menuitem],[contenteditable=true]";
+
 /** Desktop row (under its day heading): merchant (its category icon opens the category picker), amount with its account. Type, split and the rest sit behind ›. */
 export function TransactionRowView(props: TransactionViewProps) {
   const { tx, accountLabel, selected, onToggleSelect, highlighted, showAccount = true } = props;
@@ -451,10 +453,26 @@ export function TransactionRowView(props: TransactionViewProps) {
     tagLine(tx) || null,
   ].filter(Boolean);
 
+  const canOpen = !share && !pending;
+  // Whole row opens the sheet; controls inside keep their own click. Portaled children (sheet,
+  // popovers) bubble through React, so only targets really inside the row count.
+  const fromRow = (e: SyntheticEvent) =>
+    e.currentTarget.contains(e.target as Node) &&
+    !(e.target as HTMLElement).closest(ROW_CONTROLS);
+
   return (
     <tr
       data-entry-ref={tx.entry_reference}
-      className={`border-b transition-colors last:border-0 hover:bg-accent ${selected ? "bg-primary/10" : ""} ${highlighted ? "ring-2 ring-inset ring-primary" : ""}`}
+      tabIndex={canOpen ? 0 : undefined}
+      onClick={canOpen ? (e) => fromRow(e) && show(true) : undefined}
+      onKeyDown={
+        canOpen
+          ? (e) => {
+              if (e.key === "Enter" && e.target === e.currentTarget) show(true);
+            }
+          : undefined
+      }
+      className={`border-b transition-colors last:border-0 hover:bg-accent ${canOpen ? "cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" : ""} ${selected ? "bg-primary/10" : ""} ${highlighted ? "ring-2 ring-inset ring-primary" : ""}`}
     >
       <td className="px-4 py-3">
         {!share && !pending && (
