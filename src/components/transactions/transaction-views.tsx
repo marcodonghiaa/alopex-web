@@ -431,7 +431,8 @@ export function DayHeaderRow({ day, colSpan }: { day: string | null; colSpan: nu
   );
 }
 
-const ROW_CONTROLS = "button,a,input,label,select,textarea,[role=button],[role=menuitem],[contenteditable=true]";
+const ROW_CONTROLS =
+  "button,a,input,label,select,textarea,[role=button],[role=menuitem],[contenteditable=true]";
 
 /** Desktop row (under its day heading): merchant (its category icon opens the category picker), amount with its account. Type, split and the rest sit behind ›. */
 export function TransactionRowView(props: TransactionViewProps) {
@@ -457,8 +458,7 @@ export function TransactionRowView(props: TransactionViewProps) {
   // Whole row opens the sheet; controls inside keep their own click. Portaled children (sheet,
   // popovers) bubble through React, so only targets really inside the row count.
   const fromRow = (e: SyntheticEvent) =>
-    e.currentTarget.contains(e.target as Node) &&
-    !(e.target as HTMLElement).closest(ROW_CONTROLS);
+    e.currentTarget.contains(e.target as Node) && !(e.target as HTMLElement).closest(ROW_CONTROLS);
 
   return (
     <tr
