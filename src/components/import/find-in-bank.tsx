@@ -55,7 +55,36 @@ export function FindInBank({
   const [q, setQ] = useState("");
   useEffect(() => setQ(""), [row]);
 
-  const nearby = row ? nearbyPayments(row, bank, taken, direction) : [];
+  const [showSmall, setShowSmall] = useState(false);
+  useEffect(() => setShowSmall(false), [row]);
+
+  // A payment can't be smaller than my share of an expense I paid, so those wait behind a button;
+  // closest to the expense's amount first. Without a rate to compare, the date order stays.
+  const all = row
+    ? nearbyPayments(row, bank, taken, direction).filter((t) => t.amountCents > 0)
+    : [];
+  const inRowCurrency = (t: BankTx): number | null => {
+    if (!row) return null;
+    if (t.currency === row.currency) return t.amountCents;
+    const from = rate(t.currency, t.bookingDate);
+    const to = rate(row.currency, row.date);
+    return from === null || to === null || to === 0 ? null : (t.amountCents * from) / to;
+  };
+  const share = row?.kind === "paid_by_me" ? row.shareCents : null;
+  const tooSmall = (t: BankTx) => {
+    const v = inRowCurrency(t);
+    return share != null && v !== null && v < share;
+  };
+  const gap = (t: BankTx) => {
+    const v = inRowCurrency(t);
+    return v === null || !row ? Infinity : Math.abs(v - Math.abs(row.costCents));
+  };
+  const fitting = all.filter((t) => !tooSmall(t));
+  const hiddenSmall = all.length - fitting.length;
+  const nearby = (showSmall ? all : fitting)
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => gap(a.t) - gap(b.t) || a.i - b.i)
+    .map((x) => x.t);
   const needle = q.trim().toLowerCase();
   const options = needle
     ? nearby.filter((t) => (t.name ?? "").toLowerCase().includes(needle))
@@ -83,7 +112,7 @@ export function FindInBank({
         </SheetDescription>
 
         <div className="mt-5 space-y-4">
-          {nearby.length > 0 && (
+          {(nearby.length > 0 || hiddenSmall > 0) && (
             <input
               type="search"
               value={q}
@@ -144,6 +173,16 @@ export function FindInBank({
                 })}
               </fieldset>
             </Group>
+          )}
+          {hiddenSmall > 0 && !showSmall && (
+            <button
+              type="button"
+              className="w-full px-4 text-center text-sm text-muted-foreground underline"
+              onClick={() => setShowSmall(true)}
+            >
+              Show {hiddenSmall} smaller {hiddenSmall === 1 ? "payment" : "payments"} (less than
+              your share)
+            </button>
           )}
         </div>
         {/* Kept in view while the list scrolls: the choice and its result sit next to the button. */}
