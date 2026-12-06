@@ -312,6 +312,34 @@ describe("SplitwiseReview", () => {
     expect(screen.getByText(/No payment matches/)).toBeInTheDocument();
   });
 
+  // protects=a search that names an already-split payment says why it is not listed; fails_when=
+  // the note is missing, or the split payment becomes selectable
+  it("explains when the searched payment is already split", async () => {
+    tables.transactions = {
+      data: [
+        { ...bankRow, amount: 50, booking_date: "2026-08-19" },
+        {
+          ...bankRow,
+          entry_reference: "e2",
+          amount: 72.84,
+          booking_date: "2026-08-17",
+          creditor_name: "Kiwi",
+          personal_amount: 36.42,
+        },
+      ],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    await screen.findByRole("radio", { name: /Yellow Cab/ });
+    expect(screen.queryByText(/already split/)).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search these payments/ }), {
+      target: { value: "kiwi" },
+    });
+    expect(screen.getByText(/is already split, so it is not listed/)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Kiwi/ })).toBeNull();
+  });
+
   // protects=a payment smaller than my share (or 0.00) is never offered; fails_when=it is
   // listed up front, or a button offers them
   // protects=the picker shows the cleaned merchant name like the Transactions list and still finds

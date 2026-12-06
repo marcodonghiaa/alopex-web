@@ -177,6 +177,8 @@ export function nearbyPayments(
   bank: Array<BankTx>,
   taken: Set<string>,
   direction: BankTx["direction"] = "DBIT",
+  /** true lists the payments already split instead, which the picker hides. */
+  alreadySplit = false,
 ): Array<BankTx> {
   const day = dayNumber(r.date);
   return bank
@@ -184,7 +186,7 @@ export function nearbyPayments(
       const days = dayNumber(tx.bookingDate) - day;
       return (
         tx.direction === direction &&
-        tx.personalAmountCents === null &&
+        (tx.personalAmountCents !== null) === alreadySplit &&
         tx.flowType !== "transfer" &&
         !taken.has(txKey(tx)) &&
         days >= -PICK_DAYS_BEFORE &&
