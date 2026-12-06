@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { CTA, Group } from "@/components/import/splitwise-ui";
+import { cleanMerchantName } from "@/lib/merchant-name";
 import { moneyFromCents, shortDate } from "@/lib/import/splitwise-format";
 import type { ClassifiedRow } from "@/lib/import/splitwise-classify";
 import {
@@ -83,7 +84,9 @@ export function FindInBank({
     .map((x) => x.t);
   const needle = q.trim().toLowerCase();
   const options = needle
-    ? nearby.filter((t) => (t.name ?? "").toLowerCase().includes(needle))
+    ? nearby.filter((t) =>
+        `${cleanMerchantName(t.name) ?? ""} ${t.name ?? ""}`.toLowerCase().includes(needle),
+      )
     : nearby;
   const tx = nearby.find((t) => key(t) === chosen) ?? null;
   const split = showSplit && row && tx ? manualSplit(row, tx, rate) : null;
@@ -148,7 +151,7 @@ export function FindInBank({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[0.9375rem] font-medium">
-                          {t.name?.trim() || "Card payment"}
+                          {cleanMerchantName(t.name?.trim() || null) || "Card payment"}
                         </span>
                         <span className="block text-[0.8125rem] text-muted-foreground">
                           {shortDate(t.bookingDate)}

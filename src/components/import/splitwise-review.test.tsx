@@ -314,6 +314,22 @@ describe("SplitwiseReview", () => {
 
   // protects=a payment smaller than my share (or 0.00) is never offered; fails_when=it is
   // listed up front, or a button offers them
+  // protects=the picker shows the cleaned merchant name like the Transactions list and still finds
+  // a payment by the raw bank text; fails_when=the raw name is shown, or only it is searched
+  it("shows the clean merchant name and searches both names", async () => {
+    tables.transactions = {
+      data: [{ ...bankRow, amount: 50, creditor_name: "AMAZON MARK* 1A9Q11I63" }],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    const radio = await screen.findByRole("radio", { name: /Amazon/ });
+    expect(radio.closest("label")).not.toHaveTextContent("1A9Q11I63");
+    const box = screen.getByRole("searchbox", { name: /Search these payments/ });
+    fireEvent.change(box, { target: { value: "1a9q" } });
+    expect(screen.getByRole("radio", { name: /Amazon/ })).toBeInTheDocument();
+  });
+
   it("leaves out payments smaller than my share", async () => {
     tables.transactions = {
       data: [
