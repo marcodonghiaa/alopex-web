@@ -285,6 +285,33 @@ describe("SplitwiseReview", () => {
     ]);
   });
 
+  // protects=a payment up to 14 days earlier can be found by name in the picker; fails_when=the
+  // search box is missing, ignores the name, or has no empty state
+  it("searches the payments in the picker by name", async () => {
+    tables.transactions = {
+      data: [
+        { ...bankRow, amount: 50, booking_date: "2026-08-19" },
+        {
+          ...bankRow,
+          entry_reference: "e2",
+          amount: 12,
+          booking_date: "2026-08-05",
+          creditor_name: "Corner Bakery",
+        },
+      ],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    expect(await screen.findByRole("radio", { name: /Corner Bakery/ })).toBeInTheDocument();
+    const box = screen.getByRole("searchbox", { name: /Search these payments/ });
+    fireEvent.change(box, { target: { value: "bakery" } });
+    expect(screen.queryByRole("radio", { name: /Yellow Cab/ })).toBeNull();
+    expect(screen.getByRole("radio", { name: /Corner Bakery/ })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(screen.getByText(/No payment matches/)).toBeInTheDocument();
+  });
+
   it("says when there is no payment to pick around that date", async () => {
     tables.transactions = { data: [], error: null };
     show();

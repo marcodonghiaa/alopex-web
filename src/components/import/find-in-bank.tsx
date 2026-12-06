@@ -52,8 +52,15 @@ export function FindInBank({
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => setChosen(null), [row]);
 
-  const options = row ? nearbyPayments(row, bank, taken, direction) : [];
-  const tx = options.find((t) => key(t) === chosen) ?? null;
+  const [q, setQ] = useState("");
+  useEffect(() => setQ(""), [row]);
+
+  const nearby = row ? nearbyPayments(row, bank, taken, direction) : [];
+  const needle = q.trim().toLowerCase();
+  const options = needle
+    ? nearby.filter((t) => (t.name ?? "").toLowerCase().includes(needle))
+    : nearby;
+  const tx = nearby.find((t) => key(t) === chosen) ?? null;
   const split = showSplit && row && tx ? manualSplit(row, tx, rate) : null;
   const out = direction === "DBIT";
 
@@ -76,7 +83,21 @@ export function FindInBank({
         </SheetDescription>
 
         <div className="mt-5 space-y-4">
-          {options.length === 0 ? (
+          {nearby.length > 0 && (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search payments"
+              aria-label="Search these payments by name"
+              className="min-h-11 w-full rounded-full bg-foreground/[0.07] px-4 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          )}
+          {options.length === 0 && nearby.length > 0 ? (
+            <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
+              No payment matches “{q.trim()}”.
+            </p>
+          ) : options.length === 0 ? (
             <p role="status" className="rounded-2xl bg-background/60 px-4 py-6 text-center text-sm">
               No payments {out ? "out of" : "into"} your accounts around that date. {otherwise}
             </p>
