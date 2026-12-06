@@ -312,9 +312,9 @@ describe("SplitwiseReview", () => {
     expect(screen.getByText(/No payment matches/)).toBeInTheDocument();
   });
 
-  // protects=a payment smaller than my share (or 0.00) is not offered first; fails_when=it is
-  // listed up front, or can no longer be reached
-  it("hides payments smaller than my share until asked", async () => {
+  // protects=a payment smaller than my share (or 0.00) is never offered; fails_when=it is
+  // listed up front, or a button offers them
+  it("leaves out payments smaller than my share", async () => {
     tables.transactions = {
       data: [
         { ...bankRow, amount: 50, booking_date: "2026-08-19" },
@@ -328,8 +328,7 @@ describe("SplitwiseReview", () => {
     expect(await screen.findByRole("radio", { name: /Yellow Cab/ })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Tiny Shop/ })).toBeNull();
     expect(screen.queryByRole("radio", { name: /Zero Fee/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Show 1 smaller payment/ }));
-    expect(screen.getByRole("radio", { name: /Tiny Shop/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /smaller/ })).toBeNull();
   });
 
   it("says when there is no payment to pick around that date", async () => {

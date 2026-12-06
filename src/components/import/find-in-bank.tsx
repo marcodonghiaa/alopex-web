@@ -55,10 +55,7 @@ export function FindInBank({
   const [q, setQ] = useState("");
   useEffect(() => setQ(""), [row]);
 
-  const [showSmall, setShowSmall] = useState(false);
-  useEffect(() => setShowSmall(false), [row]);
-
-  // A payment can't be smaller than my share of an expense I paid, so those wait behind a button;
+  // A payment can't be smaller than my share of an expense I paid, so those are left out;
   // closest to the expense's amount first. Without a rate to compare, the date order stays.
   const all = row
     ? nearbyPayments(row, bank, taken, direction).filter((t) => t.amountCents > 0)
@@ -80,8 +77,7 @@ export function FindInBank({
     return v === null || !row ? Infinity : Math.abs(v - Math.abs(row.costCents));
   };
   const fitting = all.filter((t) => !tooSmall(t));
-  const hiddenSmall = all.length - fitting.length;
-  const nearby = (showSmall ? all : fitting)
+  const nearby = fitting
     .map((t, i) => ({ t, i }))
     .sort((a, b) => gap(a.t) - gap(b.t) || a.i - b.i)
     .map((x) => x.t);
@@ -112,7 +108,7 @@ export function FindInBank({
         </SheetDescription>
 
         <div className="mt-5 space-y-4">
-          {(nearby.length > 0 || hiddenSmall > 0) && (
+          {nearby.length > 0 && (
             <input
               type="search"
               value={q}
@@ -173,16 +169,6 @@ export function FindInBank({
                 })}
               </fieldset>
             </Group>
-          )}
-          {hiddenSmall > 0 && !showSmall && (
-            <button
-              type="button"
-              className="w-full px-4 text-center text-sm text-muted-foreground underline"
-              onClick={() => setShowSmall(true)}
-            >
-              Show {hiddenSmall} smaller {hiddenSmall === 1 ? "payment" : "payments"} (less than
-              your share)
-            </button>
           )}
         </div>
         {/* Kept in view while the list scrolls: the choice and its result sit next to the button. */}
