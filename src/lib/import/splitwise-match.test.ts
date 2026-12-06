@@ -235,6 +235,17 @@ describe("nearbyPayments", () => {
     expect(list.map((t) => t.entryReference)).toEqual(["ok"]);
   });
 
+  it("lists only the already-split payments when asked", () => {
+    const list = nearbyPayments(
+      uber!,
+      [tx({ entryReference: "split", personalAmountCents: 100 }), tx({ entryReference: "ok" })],
+      new Set(),
+      "DBIT",
+      true,
+    );
+    expect(list.map((t) => t.entryReference)).toEqual(["split"]);
+  });
+
   // protects=Find in bank for a settle-up I received lists money in; fails_when=it lists payments out
   it("lists money in when asked for CRDT", () => {
     const list = nearbyPayments(

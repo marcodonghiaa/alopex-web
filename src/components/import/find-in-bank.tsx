@@ -88,6 +88,13 @@ export function FindInBank({
         `${cleanMerchantName(t.name) ?? ""} ${t.name ?? ""}`.toLowerCase().includes(needle),
       )
     : nearby;
+  // A payment that already has a split is not offered; say so when the search names one.
+  const hiddenHits =
+    row && needle
+      ? nearbyPayments(row, bank, taken, direction, true).filter((t) =>
+          `${cleanMerchantName(t.name) ?? ""} ${t.name ?? ""}`.toLowerCase().includes(needle),
+        )
+      : [];
   const tx = nearby.find((t) => key(t) === chosen) ?? null;
   const split = showSplit && row && tx ? manualSplit(row, tx, rate) : null;
   const out = direction === "DBIT";
@@ -120,6 +127,14 @@ export function FindInBank({
               aria-label="Search these payments by name"
               className="min-h-11 w-full rounded-full bg-foreground/[0.07] px-4 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
+          )}
+          {hiddenHits.length > 0 && (
+            <p role="note" className="px-4 text-sm text-muted-foreground">
+              {hiddenHits.length === 1
+                ? `“${cleanMerchantName(hiddenHits[0]!.name?.trim() || null) || "Card payment"}” (${shortDate(hiddenHits[0]!.bookingDate)}) is already split, so it is not listed.`
+                : `${hiddenHits.length} payments matching “${q.trim()}” are already split, so they are not listed.`}{" "}
+              Remove its split in Transactions to link it here.
+            </p>
           )}
           {options.length === 0 && nearby.length > 0 ? (
             <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
