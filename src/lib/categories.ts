@@ -167,5 +167,7 @@ export function categoriesFor(rows: Array<{ name: string; hidden: boolean }>): A
 
 /** A→Z, case-insensitive, in the browser's language: one order for every category list. */
 export function sortCategories(names: ReadonlyArray<string>): Array<string> {
-  return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+  return [...names].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }),
+  );
 }
