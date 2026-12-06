@@ -55,7 +55,8 @@ export function syncState(ageHours: number): HealthState {
 
 function ageText(ageHours: number): string {
   const days = Math.floor(ageHours / 24);
-  return days < 1 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  // A snapshot is dated by UTC day, so it stays "today" until the first sync of the next UTC day lands.
+  return days <= 1 ? "today" : `${days} days ago`;
 }
 
 // Only accounts with a bank consent are bank-synced; imported and manual ones are skipped.
