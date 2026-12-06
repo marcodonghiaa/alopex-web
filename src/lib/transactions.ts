@@ -1,6 +1,7 @@
 import { dateLocale, numberFormat } from "@/lib/locale";
 import { capitaliseName, cleanMerchantName } from "@/lib/merchant-name";
 import { formatDay } from "@/lib/date";
+import { sortCategories } from "@/lib/categories";
 
 export interface TransactionRow {
   entry_reference: string;
@@ -302,7 +303,7 @@ export function listCategories(transactions: Array<TransactionRow>) {
     else hasUncategorized = true;
   }
   return {
-    list: Array.from(set).sort((a, b) => a.localeCompare(b)),
+    list: sortCategories(Array.from(set)),
     hasUncategorized,
   };
 }

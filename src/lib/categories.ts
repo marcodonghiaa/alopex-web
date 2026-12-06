@@ -162,5 +162,10 @@ export function categoriesFor(rows: Array<{ name: string; hidden: boolean }>): A
   const hidden = new Set(rows.filter((r) => r.hidden).map((r) => r.name));
   const builtIn = CATEGORIES as ReadonlyArray<string>;
   const own = rows.filter((r) => !r.hidden && !builtIn.includes(r.name)).map((r) => r.name);
-  return [...builtIn.filter((c) => !hidden.has(c)), ...own];
+  return sortCategories([...builtIn.filter((c) => !hidden.has(c)), ...own]);
+}
+
+/** A→Z, case-insensitive, in the browser's language: one order for every category list. */
+export function sortCategories(names: ReadonlyArray<string>): Array<string> {
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
 }

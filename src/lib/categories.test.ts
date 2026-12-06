@@ -8,6 +8,7 @@ import {
   categoryLabel,
   checkCategoryName,
   isBeingSorted,
+  sortCategories,
 } from "./categories";
 
 describe("categoryColor", () => {
@@ -49,18 +50,38 @@ describe("built-in looks", () => {
 });
 
 describe("categoriesFor", () => {
-  it("drops the built-ins you hid and adds your own at the end", () => {
+  it("drops the built-ins you hid and sorts yours in with the rest", () => {
     const list = categoriesFor([
       { name: "Taxes", hidden: true },
       { name: "Gym", hidden: false },
     ]);
     expect(list).not.toContain("Taxes");
-    expect(list.at(-1)).toBe("Gym");
+    expect(list.indexOf("Gym")).toBe(list.findIndex((c) => c.localeCompare("Gym") > 0) - 1);
     expect(list).toContain("Transfer");
   });
 
   it("is the built-in list with no settings", () => {
-    expect(categoriesFor([])).toEqual([...CATEGORIES]);
+    expect(categoriesFor([])).toEqual(sortCategories(CATEGORIES));
+  });
+
+  it("puts symbols, then numbers, before letters", () => {
+    expect(sortCategories(["amore", "1 g", "-rep", "Zoo", "10 x", "2 y"])).toEqual([
+      "-rep",
+      "1 g",
+      "2 y",
+      "10 x",
+      "amore",
+      "Zoo",
+    ]);
+  });
+
+  it("puts a category you just added in its place", () => {
+    const list = categoriesFor([{ name: "1 g", hidden: false }]);
+    expect(list[0]).toBe("1 g");
+  });
+
+  it("sorts A to Z ignoring case", () => {
+    expect(sortCategories(["b", "Zoo", "apple", "Édith"])).toEqual(["apple", "b", "Édith", "Zoo"]);
   });
 });
 

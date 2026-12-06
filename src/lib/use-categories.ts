@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { CATEGORIES, categoriesFor, setCategoryLooks } from "@/lib/categories";
+import { CATEGORIES, categoriesFor, setCategoryLooks, sortCategories } from "@/lib/categories";
 
 export type CategorySetting = {
   name: string;
@@ -39,7 +39,7 @@ export function useCategories() {
   const query = useQuery({ queryKey: CATEGORIES_KEY, queryFn: fetchSettings, staleTime: 60_000 });
   const settings = query.data?.rows ?? [];
   return {
-    list: query.data ? categoriesFor(settings) : [...CATEGORIES],
+    list: query.data ? categoriesFor(settings) : sortCategories(CATEGORIES),
     settings,
     available: query.data != null,
     /** Icons, colours and safe delete need the 20261221 backend migration. */
