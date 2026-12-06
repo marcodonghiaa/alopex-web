@@ -261,6 +261,14 @@ describe("aiRow", () => {
 });
 
 describe("syncStatus", () => {
+  it("says today until the first sync of the new UTC day, then counts days", () => {
+    const text = (d: string, now: string) =>
+      syncStatus([acct({ snapshot_date: d })], new Date(now))?.text;
+    expect(text("2026-12-05", "2026-12-06T03:21:00Z")).toBe("Synced today");
+    expect(text("2026-12-05", "2026-12-06T23:59:00Z")).toBe("Synced today");
+    expect(text("2026-12-05", "2026-12-07T00:01:00Z")).toBe("Synced 2 days ago");
+  });
+
   // protects=the Net Worth freshness line; fails_when=it claims a sync for manual-only data
   it("is null without a connected bank", () => {
     expect(syncStatus([acct({ consent_valid_until: null })], NOW)).toBeNull();
