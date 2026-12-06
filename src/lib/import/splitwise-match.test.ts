@@ -205,13 +205,25 @@ describe("nearbyPayments", () => {
     expect(list.map((t) => t.entryReference)).toEqual(["same", "before", "far"]);
   });
 
+  it("reaches 14 days back, not 15", () => {
+    const list = nearbyPayments(
+      uber!,
+      [
+        tx({ entryReference: "d14", bookingDate: "2026-08-02" }),
+        tx({ entryReference: "d15", bookingDate: "2026-08-01" }),
+      ],
+      new Set(),
+    );
+    expect(list.map((t) => t.entryReference)).toEqual(["d14"]);
+  });
+
   it("leaves out money in, other dates, split or transfer rows, and taken payments", () => {
     const taken = tx({ entryReference: "taken" });
     const list = nearbyPayments(
       uber!,
       [
         tx({ entryReference: "in", direction: "CRDT" }),
-        tx({ entryReference: "early", bookingDate: "2026-08-12" }),
+        tx({ entryReference: "early", bookingDate: "2026-07-31" }),
         tx({ entryReference: "late", bookingDate: "2026-08-24" }),
         tx({ entryReference: "split", personalAmountCents: 100 }),
         tx({ entryReference: "transfer", flowType: "transfer" }),

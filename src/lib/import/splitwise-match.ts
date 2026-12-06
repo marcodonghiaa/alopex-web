@@ -160,7 +160,7 @@ export function matchBank(
 
 // Find in bank: the user picks the payment by hand, so any amount is fine; the window is a bit
 // wider before the expense date than the matcher's, since people log a bill a few days late.
-const PICK_DAYS_BEFORE = 3;
+const PICK_DAYS_BEFORE = 14;
 const PICK_DAYS_AFTER = 7;
 
 /** A bank payment's identity, "accountUid|entryReference": the same string txId() gives. */

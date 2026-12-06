@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { CTA, Group } from "@/components/import/splitwise-ui";
+import { cleanMerchantName } from "@/lib/merchant-name";
 import { moneyFromCents, shortDate } from "@/lib/import/splitwise-format";
 import type { ClassifiedRow } from "@/lib/import/splitwise-classify";
 import {
@@ -52,8 +53,42 @@ export function FindInBank({
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => setChosen(null), [row]);
 
-  const options = row ? nearbyPayments(row, bank, taken, direction) : [];
-  const tx = options.find((t) => key(t) === chosen) ?? null;
+  const [q, setQ] = useState("");
+  useEffect(() => setQ(""), [row]);
+
+  // A payment can't be smaller than my share of an expense I paid, so those are left out;
+  // closest to the expense's amount first. Without a rate to compare, the date order stays.
+  const all = row
+    ? nearbyPayments(row, bank, taken, direction).filter((t) => t.amountCents > 0)
+    : [];
+  const inRowCurrency = (t: BankTx): number | null => {
+    if (!row) return null;
+    if (t.currency === row.currency) return t.amountCents;
+    const from = rate(t.currency, t.bookingDate);
+    const to = rate(row.currency, row.date);
+    return from === null || to === null || to === 0 ? null : (t.amountCents * from) / to;
+  };
+  const share = row?.kind === "paid_by_me" ? row.shareCents : null;
+  const tooSmall = (t: BankTx) => {
+    const v = inRowCurrency(t);
+    return share != null && v !== null && v < share;
+  };
+  const gap = (t: BankTx) => {
+    const v = inRowCurrency(t);
+    return v === null || !row ? Infinity : Math.abs(v - Math.abs(row.costCents));
+  };
+  const fitting = all.filter((t) => !tooSmall(t));
+  const nearby = fitting
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => gap(a.t) - gap(b.t) || a.i - b.i)
+    .map((x) => x.t);
+  const needle = q.trim().toLowerCase();
+  const options = needle
+    ? nearby.filter((t) =>
+        `${cleanMerchantName(t.name) ?? ""} ${t.name ?? ""}`.toLowerCase().includes(needle),
+      )
+    : nearby;
+  const tx = nearby.find((t) => key(t) === chosen) ?? null;
   const split = showSplit && row && tx ? manualSplit(row, tx, rate) : null;
   const out = direction === "DBIT";
 
@@ -76,7 +111,21 @@ export function FindInBank({
         </SheetDescription>
 
         <div className="mt-5 space-y-4">
-          {options.length === 0 ? (
+          {nearby.length > 0 && (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search payments"
+              aria-label="Search these payments by name"
+              className="min-h-11 w-full rounded-full bg-foreground/[0.07] px-4 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          )}
+          {options.length === 0 && nearby.length > 0 ? (
+            <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
+              No payment matches “{q.trim()}”.
+            </p>
+          ) : options.length === 0 ? (
             <p role="status" className="rounded-2xl bg-background/60 px-4 py-6 text-center text-sm">
               No payments {out ? "out of" : "into"} your accounts around that date. {otherwise}
             </p>
@@ -102,7 +151,7 @@ export function FindInBank({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[0.9375rem] font-medium">
-                          {t.name?.trim() || "Card payment"}
+                          {cleanMerchantName(t.name?.trim() || null) || "Card payment"}
                         </span>
                         <span className="block text-[0.8125rem] text-muted-foreground">
                           {shortDate(t.bookingDate)}

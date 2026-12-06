@@ -285,6 +285,68 @@ describe("SplitwiseReview", () => {
     ]);
   });
 
+  // protects=a payment up to 14 days earlier can be found by name in the picker; fails_when=the
+  // search box is missing, ignores the name, or has no empty state
+  it("searches the payments in the picker by name", async () => {
+    tables.transactions = {
+      data: [
+        { ...bankRow, amount: 50, booking_date: "2026-08-19" },
+        {
+          ...bankRow,
+          entry_reference: "e2",
+          amount: 12,
+          booking_date: "2026-08-05",
+          creditor_name: "Corner Bakery",
+        },
+      ],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    expect(await screen.findByRole("radio", { name: /Corner Bakery/ })).toBeInTheDocument();
+    const box = screen.getByRole("searchbox", { name: /Search these payments/ });
+    fireEvent.change(box, { target: { value: "bakery" } });
+    expect(screen.queryByRole("radio", { name: /Yellow Cab/ })).toBeNull();
+    expect(screen.getByRole("radio", { name: /Corner Bakery/ })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(screen.getByText(/No payment matches/)).toBeInTheDocument();
+  });
+
+  // protects=a payment smaller than my share (or 0.00) is never offered; fails_when=it is
+  // listed up front, or a button offers them
+  // protects=the picker shows the cleaned merchant name like the Transactions list and still finds
+  // a payment by the raw bank text; fails_when=the raw name is shown, or only it is searched
+  it("shows the clean merchant name and searches both names", async () => {
+    tables.transactions = {
+      data: [{ ...bankRow, amount: 50, creditor_name: "AMAZON MARK* 1A9Q11I63" }],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    const radio = await screen.findByRole("radio", { name: /Amazon/ });
+    expect(radio.closest("label")).not.toHaveTextContent("1A9Q11I63");
+    const box = screen.getByRole("searchbox", { name: /Search these payments/ });
+    fireEvent.change(box, { target: { value: "1a9q" } });
+    expect(screen.getByRole("radio", { name: /Amazon/ })).toBeInTheDocument();
+  });
+
+  it("leaves out payments smaller than my share", async () => {
+    tables.transactions = {
+      data: [
+        { ...bankRow, amount: 50, booking_date: "2026-08-19" },
+        { ...bankRow, entry_reference: "e2", amount: 5, creditor_name: "Tiny Shop" },
+        { ...bankRow, entry_reference: "e3", amount: 0, creditor_name: "Zero Fee" },
+      ],
+      error: null,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Find in bank" }));
+    expect(await screen.findByRole("radio", { name: /Yellow Cab/ })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Tiny Shop/ })).toBeNull();
+    expect(screen.queryByRole("radio", { name: /Zero Fee/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /smaller/ })).toBeNull();
+  });
+
   it("says when there is no payment to pick around that date", async () => {
     tables.transactions = { data: [], error: null };
     show();
