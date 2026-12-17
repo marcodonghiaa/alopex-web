@@ -115,10 +115,27 @@ describe("syncRows", () => {
     });
   });
 
-  it("a bank hiccup on fresh data is fine; on stale data it says it retries", () => {
+  it("a bank hiccup on fresh data is fine; on a day-old balance it says it retries", () => {
     expect(one({ sync_error: "ASPSP_RATE_LIMIT_EXCEEDED" }).state).toBe("ok");
-    const row = one({ sync_error: "HTTP_503", snapshot_date: "2026-10-25" });
-    expect(row.detail).toMatch(/^Last synced 3 days ago\. Revolut didn't answer/);
+    const row = one({ sync_error: "HTTP_503", snapshot_date: "2026-10-26" });
+    expect(row.state).toBe("warn");
+    expect(row.detail).toMatch(/^Last synced 2 days ago\. Revolut didn't answer/);
+    expect(row.fix).toMatchObject({ label: "Open sync logs" });
+  });
+
+  it("a bank error on a balance over 3 days old stops saying wait and offers Connect again", () => {
+    const row = one({ sync_error: "ASPSP_ERROR", snapshot_date: "2026-10-22" });
+    expect(row.state).toBe("bad");
+    expect(row.detail).toBe(
+      "Last synced 6 days ago. Every sync of Revolut has failed for days, so waiting won't fix it. Connect Revolut again; if it still fails, the sync-bank logs in Supabase show why.",
+    );
+    expect(row.detail).not.toMatch(/Nothing to do/);
+    expect(row.fix).toEqual({ label: "Connect again", to: "/accounts" });
+  });
+
+  it("a stale save failure keeps its own copy: a new consent doesn't fix it", () => {
+    const row = one({ sync_error: "SAVE_FAILED", snapshot_date: "2026-10-22" });
+    expect(row.detail).toMatch(/couldn't be saved/);
     expect(row.fix).toMatchObject({ label: "Open sync logs" });
   });
 

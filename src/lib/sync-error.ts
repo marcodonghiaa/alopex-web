@@ -9,6 +9,7 @@ export interface SyncErrorAccount {
   label: string | null;
   bank_name?: string | null;
   currency?: string;
+  snapshot_date?: string | null;
   iban?: string | null;
   // Absent on a database without the bank-sync-health migration.
   sync_error?: string | null;
@@ -39,13 +40,35 @@ export function syncErrorKind(code: string): "consent" | "reconnect" | "setup" |
 
 const RETRY = "Nothing to do: Alopex tries again at the next sync, within 6 hours.";
 
-// `account` names the account when the bank stopped sharing one of several.
+// Past this many hours without a balance (about 12 failed syncs), a bank-side error is no
+// hiccup: retrying hasn't fixed it, and a new consent (Connect again) usually does.
+export const SYNC_STUCK_H = 72;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Whether a sync error has outlasted retrying: a bank-side failure on a balance older than SYNC_STUCK_H. */
+export function syncStuck(
+  code: string,
+  snapshotDate: string | null | undefined,
+  now: number,
+): boolean {
+  if (!snapshotDate || syncErrorKind(code) !== "retry") return false;
+  // Saving and paging fail on Alopex's side: a new consent doesn't fix them.
+  if (code === "SAVE_FAILED" || code === "PAGING_LOOP") return false;
+  return now - Date.parse(snapshotDate.slice(0, 10)) > SYNC_STUCK_H * HOUR_MS;
+}
+
+const stuckMessage = (bank: string) =>
+  `Every sync of ${bank} has failed for days, so waiting won't fix it. Connect ${bank} again; if it still fails, the sync-bank logs in Supabase show why.`;
+
+// `account` names the account when the bank stopped sharing one of several. `stuck`: see syncStuck.
 export function syncErrorMessage(
   code: string,
   bank: string,
   account = "this account",
+  stuck = false,
 ): string | null {
   if (CONSENT_ENDED.has(code)) return null;
+  if (stuck) return stuckMessage(bank);
   if (code === "ASPSP_RATE_LIMIT_EXCEEDED") {
     return `${bank} limits automatic updates and refused the last one. ${RETRY}`;
   }
@@ -81,7 +104,7 @@ export function syncErrorMessage(
 export interface SyncAlert {
   bank: string | null; // null: the app itself was refused, for every bank
   text: string;
-  reconnect: boolean; // the bank stopped sharing an account: linking it again fixes it
+  reconnect: boolean; // the bank stopped sharing an account, or its sync is stuck: linking it again fixes it
 }
 
 export function syncAlerts(accounts: Array<SyncErrorAccount>, now = Date.now()): SyncAlert[] {
@@ -99,8 +122,9 @@ export function syncAlerts(accounts: Array<SyncErrorAccount>, now = Date.now()):
     }
     const bank = bankOf(a);
     const account = a.currency ? accountLabel(a.currency, a.iban) : undefined;
-    const text = syncErrorMessage(a.sync_error!, bank, account);
-    if (text) alerts.set(text, { bank, text, reconnect: NOT_SHARED.has(a.sync_error!) });
+    const stuck = syncStuck(a.sync_error!, a.snapshot_date, now);
+    const text = syncErrorMessage(a.sync_error!, bank, account, stuck);
+    if (text) alerts.set(text, { bank, text, reconnect: stuck || NOT_SHARED.has(a.sync_error!) });
   }
   return [...alerts.values()];
 }

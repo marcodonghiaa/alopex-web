@@ -2,7 +2,7 @@ import { bankOf } from "@/components/bank-badge";
 import { accessText, consentAlerts } from "@/lib/consent-expiry";
 import { plural } from "@/lib/plural";
 import { maskIban } from "@/lib/iban";
-import { syncErrorKind, syncErrorMessage } from "@/lib/sync-error";
+import { SYNC_STUCK_H, syncErrorKind, syncErrorMessage, syncStuck } from "@/lib/sync-error";
 
 export type HealthState = "ok" | "warn" | "bad";
 
@@ -35,7 +35,7 @@ const HOUR_MS = 60 * 60 * 1000;
 // Amber once a whole calendar day passed with no sync: syncs run 4 times a day, the first at
 // 05:17 UTC, so from midnight UTC until then yesterday's balance is still on schedule.
 const STALE_AMBER_H = 48;
-const STALE_RED_H = 72;
+const STALE_RED_H = SYNC_STUCK_H;
 
 // Worst first, so a page can show what needs attention at the top.
 const SEVERITY: Record<HealthState, number> = { bad: 0, warn: 1, ok: 2 };
@@ -153,6 +153,14 @@ export function syncRows(
     const state = syncState(age);
     const last = `Last synced ${ageText(age)}.`;
     if (state === "ok") return { ...base, state, detail: last };
+    if (a.sync_error && syncStuck(a.sync_error, a.snapshot_date, now.getTime())) {
+      return {
+        ...base,
+        state,
+        detail: `${last} ${syncErrorMessage(a.sync_error, bank, undefined, true)}`,
+        fix: { label: "Connect again", to: "/accounts" },
+      };
+    }
     return {
       ...base,
       state,
