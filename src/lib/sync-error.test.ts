@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Database } from "@/integrations/supabase/types";
-import { syncAlerts, syncErrorKind, syncErrorMessage } from "./sync-error";
+import { syncAlerts, syncErrorKind, syncErrorMessage, syncStuck } from "./sync-error";
 
 const texts = (...args: Parameters<typeof syncAlerts>) => syncAlerts(...args).map((a) => a.text);
 
@@ -168,6 +168,61 @@ describe("syncAlerts", () => {
 
 // Checked by tsc: the hand-kept DB types carry the columns the bank-sync-health migration adds.
 type Pub = Database["public"];
+describe("syncStuck", () => {
+  const now = Date.parse("2026-12-16T15:00:00Z");
+  it("is stuck once a bank-side error outlasts 3 days without a balance", () => {
+    for (const code of [
+      "ASPSP_ERROR",
+      "TIMEOUT",
+      "NETWORK",
+      "HTTP_503",
+      "ASPSP_RATE_LIMIT_EXCEEDED",
+      "ODD",
+    ]) {
+      expect(syncStuck(code, "2026-12-10", now)).toBe(true);
+    }
+  });
+  it("is not stuck while the balance is under 3 days old, or never synced", () => {
+    expect(syncStuck("ASPSP_ERROR", "2026-12-14", now)).toBe(false);
+    expect(syncStuck("ASPSP_ERROR", null, now)).toBe(false);
+  });
+  it("never for errors a new consent doesn't fix", () => {
+    for (const code of [
+      "SAVE_FAILED",
+      "PAGING_LOOP",
+      "KEY_INVALID",
+      "HTTP_403",
+      "HTTP_404",
+      "EXPIRED_SESSION",
+    ]) {
+      expect(syncStuck(code, "2026-12-01", now)).toBe(false);
+    }
+  });
+});
+
+describe("syncAlerts: stuck sync", () => {
+  const now = Date.parse("2026-12-16T15:00:00Z");
+  it("offers Connect again instead of 'Nothing to do' once retrying hasn't worked for days", () => {
+    const [alert] = syncAlerts(
+      [{ ...acc("FinecoBank", "ASPSP_ERROR"), snapshot_date: "2026-12-10" }],
+      now,
+    );
+    expect(alert).toEqual({
+      bank: "FinecoBank",
+      text: "Every sync of FinecoBank has failed for days, so waiting won't fix it. Connect FinecoBank again; if it still fails, the sync-bank logs in Supabase show why.",
+      reconnect: true,
+    });
+  });
+  it("keeps the retry copy while the balance is recent", () => {
+    const [alert] = syncAlerts(
+      [{ ...acc("FinecoBank", "ASPSP_ERROR"), snapshot_date: "2026-12-15" }],
+      now,
+    );
+    expect(alert?.text).toMatch(/Nothing to do/);
+    expect(alert?.reconnect).toBe(false);
+  });
+});
+
 describe("database types", () => {
   it("list the sync columns on accounts and its Accounts view", () => {
     const cols = { sync_error: "TIMEOUT", sync_error_at: "2026-11-15T06:17:00Z" };

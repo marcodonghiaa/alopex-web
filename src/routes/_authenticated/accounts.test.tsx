@@ -190,7 +190,8 @@ describe("sync errors", () => {
     label: "Demo Bank Current",
     iban: null,
     currency: "EUR",
-    snapshot_date: "2026-10-19",
+    // Today: an older balance turns a bank error into "Connect again" (syncStuck).
+    snapshot_date: new Date().toISOString().slice(0, 10),
     amount: 1000,
     amount_eur: 1000,
     consent_valid_until: null,
