@@ -88,6 +88,22 @@ export function debtorsFrom(
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 }
 
+/**
+ * Who owes you on Splitwise in a currency with no euro rate. debtorsFrom leaves those amounts out,
+ * so a guess that ignored these people could pin their money on somebody else.
+ */
+export function namesWithoutRate(
+  groups: Array<GroupSummary>,
+  rate: (currency: string) => number | null,
+): Array<string> {
+  const names = new Set<string>();
+  for (const g of groups) {
+    if (rate(g.currency) !== null) continue;
+    for (const p of g.people) if (p.owesYou && p.person.trim()) names.add(p.person.trim());
+  }
+  return [...names];
+}
+
 // Lower case, no accents, words only: "Mario  VÈRDI." → ["mario", "verdi"].
 const words = (name: string): Array<string> =>
   name
@@ -203,10 +219,14 @@ export function withoutToLink(
  * that person still owes you), else a payer whose name looks like someone who owes you, else
  * someone who owes you exactly this amount (only when one person does). Payments with no guess
  * are left out: most incoming money is not a payback.
+ *
+ * `leftOut` names people whose debt has no euro value (namesWithoutRate). While there are any, no
+ * amount is matched, and a payer's name that also fits one of them is not asked about.
  */
 export function suggestPaybacks(
   payments: Array<PaybackCandidate>,
   debtors: Array<Debtor>,
+  leftOut: Array<string> = [],
 ): Array<PaybackSuggestion> {
   const find = (name: string) =>
     debtors.find((d) => d.name.toLowerCase() === name.trim().toLowerCase());
@@ -227,6 +247,14 @@ export function suggestPaybacks(
       continue;
     }
     const byName = debtors.filter((d) => namesLookAlike(payment.payer, d.name));
+    const unvalued = leftOut.filter((name) => namesLookAlike(payment.payer, name));
+    if (unvalued.length > 0) {
+      // The payer may be somebody whose debt we can't value: ask only if it's one and the same person.
+      const people = new Set(
+        [...byName.map((d) => d.name), ...unvalued].map((n) => n.toLowerCase()),
+      );
+      if (people.size > 1) continue;
+    }
     if (byName.length > 0) {
       // Several look alike: the one whose debt is closest to the amount.
       const amount = payment.amount_eur ?? 0;
@@ -236,7 +264,8 @@ export function suggestPaybacks(
       if (best) add({ payment, debtor: best, reason: "name" });
       continue;
     }
-    if (payment.amount_eur === null) continue;
+    // With a debt missing, "only one person owes this amount" can't be known.
+    if (payment.amount_eur === null || leftOut.length > 0) continue;
     const byAmount = debtors.filter((d) => sameCents(d.open, payment.amount_eur as number));
     const [only] = byAmount;
     if (only && byAmount.length === 1) add({ payment, debtor: only, reason: "amount" });

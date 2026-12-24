@@ -1573,6 +1573,53 @@ describe("fake client: payback matching mirrors the database", () => {
     expect(await linked()).toBeNull();
   });
 
+  // protects=undoing "not a payback" gives the payer's link back (#152); fails_when=the link this
+  // answer deleted stays gone, one appears from nothing, or a newer link is overwritten
+  it("undoing 'not a payback' restores the link it deleted, and only that", async () => {
+    const credit = (ref: string, debtor_name: string) =>
+      row(ref, { amount: 20, credit_debit_indicator: "CRDT", debtor_name, flow_type: "income" });
+    const c = await seed([
+      credit("un-link", "IDA NERI"),
+      credit("un-1", "IDA NERI"),
+      credit("un-new", "IDA NERI"),
+      credit("un-other", "UGO BLU"),
+    ]);
+    const linkOf = async (ref: string) =>
+      (
+        (await c.rpc("payback_candidates", { p_days: 60 })).data as Array<{
+          entry_reference: string;
+          linked_contact: string | null;
+        }>
+      ).find((r) => r.entry_reference === ref)?.linked_contact;
+    const undo = (ref: string) =>
+      c.rpc("undo_payback", { p_account: ACC, p_ref: ref, p_forget: false });
+    const link = (ref: string, contact: string) =>
+      c.rpc("record_payback", {
+        p_account: ACC,
+        p_ref: ref,
+        p_contact: contact,
+        p_remember: true,
+      });
+    await link("un-link", "Ida");
+    expect(await linkOf("un-1")).toBe("Ida");
+
+    await record(c, "un-1", "");
+    expect(await linkOf("un-new")).toBeNull();
+    await undo("un-1");
+    expect(await linkOf("un-1")).toBe("Ida");
+
+    // A payer with no link gets none.
+    await record(c, "un-other", "");
+    await undo("un-other");
+    expect(await linkOf("un-other")).toBeNull();
+
+    // A link made after the answer stays.
+    await record(c, "un-1", "");
+    await link("un-new", "Ivo");
+    await undo("un-1");
+    expect(await linkOf("un-1")).toBe("Ivo");
+  });
+
   it("names are read like the page: 'Carla,' is Carla alone", async () => {
     const c = await seed([
       row("cm-1", { amount: 20, personal_amount: 10, owed_by: "Carla," }),

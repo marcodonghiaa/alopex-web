@@ -5,6 +5,7 @@ import {
   dismissMessage,
   owesLine,
   paybackMessage,
+  namesWithoutRate,
   suggestPaybacks,
   withoutToLink,
   type Debtor,
@@ -282,6 +283,45 @@ describe("paybackMessage", () => {
         money,
       ),
     ).toMatch(/No bill was fully covered/);
+  });
+});
+
+// protects=no question built on a debt we could not value (#152); fails_when=someone whose
+// Splitwise currency has no euro rate is ignored, and the money is pinned on somebody else
+describe("suggestPaybacks with a Splitwise currency that has no euro rate", () => {
+  const noDollar = (currency: string) => (currency === "EUR" ? 1 : null);
+
+  it("names who owes you in a currency without a rate, and nobody else", () => {
+    const groups = [
+      group("USD", [
+        { person: " Rossi ", owesYou: true, balance: 100 },
+        { person: "Ugo", owesYou: false, balance: -5 },
+      ]),
+      group("EUR", [{ person: "Bea", owesYou: true, balance: 10 }]),
+    ];
+    expect(namesWithoutRate(groups, noDollar)).toEqual(["Rossi"]);
+  });
+
+  it("does not guess from an amount while anybody's debt is unknown", () => {
+    const payment = pay({ payer: "ACME SRL", amount_eur: 42.5 });
+    const debtors = [debtor("Bea", 42.5)];
+    expect(suggestPaybacks([payment], debtors)).toHaveLength(1);
+    expect(suggestPaybacks([payment], debtors, ["Ugo"])).toEqual([]);
+  });
+
+  it("does not guess from a name that also fits somebody left out", () => {
+    const payment = pay({ payer: "Anna Rossi", amount_eur: 95 });
+    const debtors = [debtor("Anna", 20)];
+    expect(suggestPaybacks([payment], debtors, ["Rossi"])).toEqual([]);
+    // Nobody else fits: still a safe question.
+    expect(suggestPaybacks([payment], debtors, ["Ugo"])[0]?.debtor.name).toBe("Anna");
+    // The same person, who also owes you in a currency with a rate.
+    expect(suggestPaybacks([payment], debtors, ["anna"])[0]?.debtor.name).toBe("Anna");
+  });
+
+  it("still asks about a payer you linked yourself", () => {
+    const payment = pay({ payer: "Anna Rossi", linked_contact: "Anna" });
+    expect(suggestPaybacks([payment], [debtor("Anna", 20)], ["Rossi"])[0]?.reason).toBe("linked");
   });
 });
 

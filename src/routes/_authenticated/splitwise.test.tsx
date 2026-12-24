@@ -396,6 +396,74 @@ describe("Who owes you", () => {
     expect(blanked).toBe(false);
   });
 
+  const noRetry = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The exchange rates: every read fails while `broken`, and takes a moment once retried.
+  const breakRates = () => {
+    const state = { broken: true, reads: 0 };
+    holdTable(
+      "fx_rates",
+      () => (state.reads === 0 ? Promise.resolve() : new Promise((r) => setTimeout(r, 100))),
+      () => {
+        state.reads++;
+        return state.broken ? { data: null, error: { message: "boom" } } : undefined;
+      },
+    );
+    return state;
+  };
+
+  // protects=the questions never vanish in silence when the exchange rates fail (#152);
+  // fails_when=no message shows, a question is asked without rates, or the retry blanks the lists
+  it("says the questions could not load without exchange rates, and asks after a retry", async () => {
+    const state = breakRates();
+    render(
+      <QueryClientProvider client={noRetry()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    const alert = await screen.findByText(/Couldn't load your payback questions/);
+    expect(alert.closest("[role=alert]")?.textContent).toContain("boom");
+    expect(screen.queryByRole("region", { name: "Did someone pay you back?" })).toBeNull();
+    expect(screen.queryByRole("status", { name: "Loading split bills" })).toBeNull();
+
+    let blanked = false;
+    const watch = setInterval(() => {
+      if (screen.queryByRole("status", { name: "Loading split bills" })) blanked = true;
+    }, 5);
+    // Fails again: the message comes back.
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Trying…" });
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText(/Couldn't load your payback questions/)).toBeTruthy();
+
+    state.broken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const section = await screen.findByRole("region", { name: "Did someone pay you back?" });
+    clearInterval(watch);
+    expect(within(section).getByText("Is this Giulia?")).toBeTruthy();
+    expect(screen.queryByText(/Couldn't load your payback questions/)).toBeNull();
+    expect(blanked).toBe(false);
+  });
+
+  // protects=no alarm with nothing to ask; fails_when=the message shows without any payment waiting
+  it("stays quiet about failed exchange rates when no payment is waiting", async () => {
+    const state = breakRates();
+    const client = db.client as { rpc: (name: string, args?: unknown) => unknown };
+    const rpc = client.rpc.bind(client);
+    client.rpc = (name, args) =>
+      name === "payback_candidates" ? Promise.resolve({ data: [], error: null }) : rpc(name, args);
+    render(
+      <QueryClientProvider client={noRetry()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Net owed to you");
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading split bills" })).toBeNull(),
+    );
+    expect(state.reads).toBeGreaterThan(0);
+    expect(screen.queryByText(/Couldn't load your payback questions/)).toBeNull();
+  });
+
   // protects=the questions when To link can't load; fails_when=they wait forever for it
   it("still asks when To link fails to load", async () => {
     holdTable("splitwise_review", Promise.resolve(), { data: null, error: { message: "boom" } });

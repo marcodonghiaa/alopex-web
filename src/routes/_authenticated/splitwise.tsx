@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SplitwisePanel } from "@/components/import/splitwise-panel";
 import { IMPORT_KEY, undoSplitwiseImport, type RpcClient } from "@/lib/import/splitwise-commit";
@@ -30,6 +31,7 @@ import {
   debtorsFrom,
   fetchPaybackCandidates,
   dismissMessage,
+  namesWithoutRate,
   paybackMessage,
   suggestPaybacks,
   withoutToLink,
@@ -42,6 +44,7 @@ import { toast } from "sonner";
 import { fetchSplits, money, netOwed, peopleFrom, type SplitRow } from "@/lib/splits";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SyncSetup } from "@/components/splitwise/sync-setup";
@@ -177,22 +180,37 @@ function SplitwisePage() {
     rates.isSuccess &&
     candidates.isSuccess &&
     toLink.settled;
-  const suggestions = useMemo(
+  const payments = useMemo(
     () =>
-      ready
-        ? suggestPaybacks(
-            withoutToLink(
-              candidates.data ?? [],
-              [...toLink.suggestions.values()].map((s) => s.tx),
-            ),
-            debtors,
-          )
-        : [],
-    [ready, candidates.data, toLink.suggestions, debtors],
+      withoutToLink(
+        candidates.data ?? [],
+        [...toLink.suggestions.values()].map((s) => s.tx),
+      ),
+    [candidates.data, toLink.suggestions],
   );
+  const suggestions = useMemo(
+    () => (ready ? suggestPaybacks(payments, debtors, namesWithoutRate(groups, rate)) : []),
+    [ready, payments, debtors, groups, rate],
+  );
+  // Without exchange rates nothing is asked. Said only when a payment is waiting for an answer.
+  const [retryingRates, setRetryingRates] = useState(false);
+  const retryRates = () => {
+    if (retryingRates) return;
+    setRetryingRates(true);
+    void rates.refetch().finally(() => setRetryingRates(false));
+  };
+  const ratesFailed =
+    (rates.isError || retryingRates) &&
+    candidates.isSuccess &&
+    toLink.settled &&
+    payments.length > 0;
   // The questions sit above the lists: the lists wait for them, so nothing moves under a tap.
   // (Rates load only after the balances: if those fail, rates never come and nothing is asked.)
-  const asking = candidates.isPending || !toLink.settled || (rates.isPending && !balances.isError);
+  // A retry of the rates keeps the lists on screen.
+  const asking =
+    candidates.isPending ||
+    !toLink.settled ||
+    (rates.isPending && !balances.isError && !retryingRates);
   const busy = record.isPending && record.variables ? txId(record.variables.payment) : null;
 
   const confirmPayback = (payment: PaybackCandidate, debtor: Debtor) => {
@@ -288,6 +306,30 @@ function SplitwisePage() {
       )}
 
       <ToLink connected={connected} matches={toLink} />
+      {ratesFailed && (
+        <div className="mt-8">
+          {rates.error && (
+            <Alert>
+              Couldn't load your payback questions. The exchange rates failed: {rates.error.message}
+            </Alert>
+          )}
+          <Button
+            variant="quiet"
+            // aria-disabled, not disabled: a disabled button drops keyboard focus to the page body.
+            aria-disabled={retryingRates || undefined}
+            className="mt-2 border border-rule aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            onClick={retryRates}
+          >
+            {retryingRates ? (
+              <>
+                <Loader2 className="size-4 animate-spin" /> Trying…
+              </>
+            ) : (
+              "Try again"
+            )}
+          </Button>
+        </div>
+      )}
       <PaymentsToCheck
         suggestions={suggestions}
         debtors={debtors}

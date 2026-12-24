@@ -1219,6 +1219,67 @@ describe("payback answers", () => {
     log.mockRestore();
   });
 
+  // protects=settling by hand and an answer never run at once, so a refund is not counted twice
+  // (#152); fails_when=the answer is sent while a hand settle is still being saved
+  it("an answer or an undo waits for a bill being settled by hand", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result: hooks } = renderHook(
+      () => ({
+        settle: useSettleSplitMutation(queryClient),
+        record: useRecordPaybackMutation(queryClient),
+        undo: useUndoPaybackMutation(queryClient),
+      }),
+      { wrapper },
+    );
+    const bill = { account_uid: "a1", entry_reference: "b1" };
+    const answers: Array<[string, () => void]> = [
+      ["record_payback", () => hooks.current.record.mutate({ payment, contact: "Anna" })],
+      ["undo_payback", () => hooks.current.undo.mutate({ payment, forget: false })],
+    ];
+    for (const [name, answer] of answers) {
+      let release: () => void = () => {};
+      updateGate = new Promise((r) => (release = r));
+      calls.length = 0;
+      rpc.mockClear();
+      rpc.mockResolvedValueOnce({ data: result, error: null });
+      act(() => hooks.current.settle.mutate({ txs: [bill], settled: true }));
+      await waitFor(() => expect(calls).toHaveLength(1));
+      act(() => answer());
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expect(rpc).not.toHaveBeenCalled();
+      release();
+      await waitFor(() => expect(rpc).toHaveBeenCalledWith(name, expect.anything()));
+    }
+    updateGate = null;
+  });
+
+  // protects=a queued settle keeps its look; fails_when=the first save reloads the list before
+  // the second is sent, and its bill flips back to open for a moment
+  it("reloads the bills only after the last queued settle", async () => {
+    const { queryClient, wrapper } = setup();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result: hook } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
+    const reloads = () => invalidate.mock.calls.length;
+    const gates: Array<() => void> = [];
+    const hold = () => (updateGate = new Promise((r) => gates.push(r)));
+    calls.length = 0;
+    hold();
+    act(() =>
+      hook.current.mutate({ txs: [{ account_uid: "a1", entry_reference: "b1" }], settled: true }),
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    hold();
+    act(() =>
+      hook.current.mutate({ txs: [{ account_uid: "a1", entry_reference: "b2" }], settled: true }),
+    );
+    await act(async () => gates[0]?.());
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(reloads()).toBe(0);
+    await act(async () => gates[1]?.());
+    await waitFor(() => expect(reloads()).toBe(1));
+    updateGate = null;
+  });
+
   it("undo sends whether to forget the payer, and says so when it fails", async () => {
     const { toast } = await import("sonner");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
