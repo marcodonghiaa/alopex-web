@@ -1,10 +1,9 @@
 import type { Tables } from "@/integrations/supabase/types";
-import { isStopped, periodDays } from "./subscriptions";
+import { daysBetween, isStopped, periodDays } from "./subscriptions";
 
 type Stream = Tables<"recurring_streams">;
 
 const MONTH_DAYS = 30.437;
-const DAY_MS = 86_400_000;
 const label = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
 /** User cadence (or custom interval) wins over the detected cadence. Capitalised like subscriptions.ts. */
@@ -26,9 +25,6 @@ export function monthlyEur(s: Stream): number | null {
   if (period == null || s.typical_amount_eur == null) return null;
   return (s.typical_amount_eur * MONTH_DAYS) / period;
 }
-
-const daysBetween = (from: string, to: Date) =>
-  (to.getTime() - new Date(`${from}T00:00:00`).getTime()) / DAY_MS;
 
 // Ruling 6: a suggestion is stale once today > next_expected + 7 days + one period.
 function isStaleSuggestion(s: Stream, today: Date): boolean {

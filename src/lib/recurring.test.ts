@@ -168,6 +168,21 @@ describe("groupStreams", () => {
   it("drops a weekly suggestion one day past the stale edge", () => {
     expect(group(weekly("2026-10-24")).toReview).toHaveLength(0);
   });
+  // Clocks go back on 2026-10-25 in Rome, so that day has 25 hours: still 14 days, not 14 and a bit.
+  it.each(["2026-11-08T00:00:00", "2026-11-08T23:30:00"])(
+    "counts calendar days across a clock change (today %s)",
+    (now) => {
+      vi.stubEnv("TZ", "Europe/Rome");
+      try {
+        expect(new Date("2026-10-25T00:00:00").getTimezoneOffset()).toBe(-120);
+        const at = new Date(now);
+        expect(groupStreams([weekly("2026-10-25")], at).toReview).toHaveLength(1);
+        expect(groupStreams([weekly("2026-10-24")], at).toReview).toHaveLength(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
   it("keeps a confirmed stream with stale next_expected out of toReview (active)", () => {
     const g = group(stream({ user_status: "confirmed", next_expected: "2026-09-01" }));
     expect(g.toReview).toHaveLength(0);
