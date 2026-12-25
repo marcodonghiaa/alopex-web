@@ -441,6 +441,11 @@ export function useFlowMutation(queryClient: QueryClient, monthKey: string) {
   });
 }
 
+// Settling by hand, answering a payment and undoing that answer all change the same bills. Mutations
+// of one scope run one after another, so an answer never counts a bill you just settled.
+const PAYBACK_SCOPE = { id: "payback" };
+const SETTLE_KEY = ["settle-split"];
+
 // Marks a split as settled (or not): it then drops out of the open total on the Splitwise page.
 // Optimistic, so the button flips at once and a quick second tap reads the new state.
 export function useSettleSplitMutation(queryClient: QueryClient) {
@@ -449,6 +454,8 @@ export function useSettleSplitMutation(queryClient: QueryClient) {
   type Vars = { txs: Array<TxKey>; settled: boolean; announce?: () => void };
   type Context = { previous: Array<SplitRow> | undefined };
   return useMutation<void, Error, Vars, Context>({
+    mutationKey: SETTLE_KEY,
+    scope: PAYBACK_SCOPE,
     mutationFn: ({ txs, settled }) =>
       updateTxs(txs, {
         owed_settled: settled,
@@ -469,7 +476,12 @@ export function useSettleSplitMutation(queryClient: QueryClient) {
       rollback(queryClient, ["splits"], context);
       saveFailed("Couldn't save", error);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["splits"] }),
+    onSettled: async () => {
+      // Only after the last queued one: an earlier reload could land before a queued write and
+      // flip its bill back on screen.
+      if (queryClient.isMutating({ mutationKey: SETTLE_KEY }) <= 1)
+        await queryClient.invalidateQueries({ queryKey: ["splits"] });
+    },
   });
 }
 
@@ -579,6 +591,7 @@ function refetchPayback(queryClient: QueryClient) {
  */
 export function useRecordPaybackMutation(queryClient: QueryClient) {
   return useMutation<PaybackResult, Error, PaybackVars>({
+    scope: PAYBACK_SCOPE,
     mutationFn: async ({ payment, contact }) => {
       const { data, error } = await supabase.rpc("record_payback", {
         // Bank payments always have an account; a null one is refused by the server ("Payment not found").
@@ -605,6 +618,7 @@ export function useRecordPaybackMutation(queryClient: QueryClient) {
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
   return useMutation<void, Error, { payment: TxKey; forget: boolean }>({
+    scope: PAYBACK_SCOPE,
     mutationFn: async ({ payment, forget }) => {
       const { error } = await supabase.rpc("undo_payback", {
         // Bank payments always have an account; a null one is refused by the server ("Payment not found").

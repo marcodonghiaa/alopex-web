@@ -728,7 +728,11 @@ class Store {
     if (contact === "") {
       credit["payback_contact"] = "";
       const key = payerKey(payerNameOf(credit));
-      this.db["payer_links"] = (this.db["payer_links"] ?? []).filter((l) => l["payer_key"] !== key);
+      const links = this.db["payer_links"] ?? [];
+      // Remembered so an undo can put the link back.
+      credit["dismissed_link_contact"] =
+        links.find((l) => l["payer_key"] === key)?.["contact"] ?? null;
+      this.db["payer_links"] = links.filter((l) => l["payer_key"] !== key);
       return { data: { settled: [], settled_eur: 0, left_eur: null, linked: false }, error: null };
     }
     credit["payback_contact"] = contact;
@@ -852,15 +856,30 @@ class Store {
         });
         reopened++;
       }
-    if (credit["payback_contact"] !== "") {
+    const dismissed = credit["payback_contact"] === "";
+    const deletedLink = credit["dismissed_link_contact"] ?? null;
+    if (!dismissed) {
       credit["flow_type"] = null;
       credit["flow_source"] = null;
     }
     credit["payback_contact"] = null;
-    if (args["p_forget"] === true) {
-      const key = payerKey(payerNameOf(credit));
-      this.db["payer_links"] = (this.db["payer_links"] ?? []).filter((l) => l["payer_key"] !== key);
-    }
+    credit["dismissed_link_contact"] = null;
+    const key = payerKey(payerNameOf(credit));
+    const links = this.db["payer_links"] ?? [];
+    if (dismissed) {
+      // "Not a payback" made no link, it only deleted one: put that back, unless a newer one exists.
+      if (deletedLink !== null && !links.some((l) => l["payer_key"] === key))
+        this.db["payer_links"] = [
+          ...links,
+          {
+            user_id: DEMO_USER_ID,
+            payer_key: key,
+            contact: deletedLink,
+            created_at: this.now.toISOString(),
+          },
+        ];
+    } else if (args["p_forget"] === true)
+      this.db["payer_links"] = links.filter((l) => l["payer_key"] !== key);
     this.refresh();
     return { data: { reopened }, error: null };
   }
