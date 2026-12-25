@@ -22,6 +22,11 @@ export function periodDays(sub: Chargeable): number | null {
   return FREQUENCY_DAYS[sub.billing_frequency ?? ""] ?? null;
 }
 
+/** Whole calendar days from a YYYY-MM-DD date to `to`'s local date: clock changes and time of day don't count. */
+export const daysBetween = (from: string, to: Date) =>
+  (Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.parse(`${from}T00:00:00Z`)) /
+  86_400_000;
+
 /**
  * A subscription whose next charge is overdue by more than a period (at most 60 days of
  * grace) is treated as stopped: a cancelled Netflix no longer counts as a monthly cost.
@@ -29,7 +34,5 @@ export function periodDays(sub: Chargeable): number | null {
 export function isStopped(sub: Chargeable, today: Date): boolean {
   const period = periodDays(sub);
   if (!sub.last_charged || period == null) return false;
-  const last = new Date(`${sub.last_charged}T00:00:00`);
-  const daysSince = (today.getTime() - last.getTime()) / 86_400_000;
-  return daysSince > period + Math.min(period, 60);
+  return daysBetween(sub.last_charged, today) > period + Math.min(period, 60);
 }
