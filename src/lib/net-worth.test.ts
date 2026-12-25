@@ -104,6 +104,20 @@ describe("chartPoints", () => {
     expect(pts.every((p) => p.estimated_eur === null)).toBe(true);
   });
 
+  // protects=the 45-day limit counts calendar days; fails_when=the extra hour of the October
+  // clock change makes exactly 45 days look like a gap
+  it("does not mark exactly 45 days across a clock change as a gap", () => {
+    vi.stubEnv("TZ", "Europe/Rome");
+    try {
+      const marks = (end: string) =>
+        chartPoints([row("2026-10-01", 1), row(end, 2)]).map((p) => p.estimated_eur);
+      expect(marks("2026-11-15")).toEqual([null, null]);
+      expect(marks("2026-11-16")).toEqual([1, 2]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("adds a numeric time for the axis", () => {
     expect(chartPoints([row("2025-11-30", 1)])[0]?.ts).toBe(Date.parse("2025-11-30T00:00:00"));
   });
@@ -288,6 +302,21 @@ describe("withHistory with a partial first live day", () => {
     const live = [row("2026-09-02", 15_000, 60_000, 0), row("2026-09-10", 15_000, 60_000, 0)];
     const out = withHistory([], live, undefined, [rec]);
     expect(out.map((r) => r.snapshot_date)).toEqual(["2026-08-31", "2026-09-10"]);
+  });
+
+  // protects=live data shows from day 7 on; fails_when=the hour lost in the March clock change
+  // makes 7 days look shorter and hides one more day
+  it("trusts live data after exactly a week across a clock change", () => {
+    vi.stubEnv("TZ", "Europe/Rome");
+    try {
+      const live = ["2026-03-26", "2026-04-01", "2026-04-02", "2026-04-03"].map((d) =>
+        row(d, 15_000, 60_000, 0),
+      );
+      const out = withHistory([], live, undefined, [{ ...rec, snapshot_date: "2026-02-28" }]);
+      expect(out.map((r) => r.snapshot_date)).toEqual(["2026-02-28", "2026-04-02", "2026-04-03"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

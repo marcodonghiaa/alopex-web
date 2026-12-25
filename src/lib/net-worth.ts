@@ -1,5 +1,5 @@
 import { isDemoMode } from "./demo/mode";
-import { formatISODate } from "./date";
+import { daysApart, formatISODate } from "./date";
 
 // The stocks_eur class holds ETFs too; every screen names it the same way.
 export const STOCKS_LABEL = "Stocks";
@@ -76,9 +76,8 @@ function skipPartialStart(
     portfolio: lastRebuilt.stocks_eur + lastRebuilt.bonds_eur > 0,
     crypto: (lastRebuilt.crypto_eur ?? 0) > 0,
   };
-  const firstTs = Date.parse(`${first.snapshot_date}T00:00:00`);
   const full = (r: NetWorthRow) =>
-    (Date.parse(`${r.snapshot_date}T00:00:00`) - firstTs) / DAY_MS >= PARTIAL_START_DAYS ||
+    daysApart(first.snapshot_date, r.snapshot_date) >= PARTIAL_START_DAYS ||
     ((!needs.bank || r.bank_total_eur > 0) &&
       (!needs.portfolio || r.portfolio_total_eur > 0) &&
       (!needs.crypto || r.crypto_total_eur > 0));
@@ -157,7 +156,6 @@ export function monthNetWorth(rows: Array<NetWorthRow>, dayBeforeIso: string, en
   };
 }
 
-const DAY_MS = 86_400_000;
 // Months are 28-31 days apart; anything wider than this is missing data, not a normal step.
 const GAP_DAYS = 45;
 
@@ -174,7 +172,7 @@ export function chartPoints<T extends NetWorthRow>(rows: Array<T>): Array<ChartP
   }));
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1], points[i]];
-    if (a && b && (b.ts - a.ts) / DAY_MS > GAP_DAYS) {
+    if (a && b && daysApart(a.snapshot_date, b.snapshot_date) > GAP_DAYS) {
       a.estimated_eur = a.total_eur;
       b.estimated_eur = b.total_eur;
     }

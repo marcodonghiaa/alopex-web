@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   asOf,
   axisDateFormatter,
@@ -33,6 +33,18 @@ describe("axisDateFormatter", () => {
 
   it("treats a missing range as short", () => {
     expect(axisDateFormatter(undefined, undefined)("2026-10-15")).toBe("15 Oct");
+  });
+
+  // protects=the 180-day limit counts calendar days; fails_when=the extra hour of the October
+  // clock change makes exactly 180 days look longer
+  it("keeps day labels for exactly 180 days across a clock change", () => {
+    vi.stubEnv("TZ", "Europe/Rome");
+    try {
+      expect(axisDateFormatter("2026-06-01", "2026-11-28")("2026-10-15")).toBe("15 Oct");
+      expect(axisDateFormatter("2026-06-01", "2026-11-29")("2026-10-15")).toBe("Oct 26");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

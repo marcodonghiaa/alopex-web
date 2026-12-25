@@ -18,10 +18,7 @@ export function axisDateFormatter(
   firstIso: string | undefined,
   lastIso: string | undefined,
 ): (iso: string) => string {
-  const spanDays =
-    firstIso && lastIso
-      ? (Date.parse(`${lastIso}T00:00:00`) - Date.parse(`${firstIso}T00:00:00`)) / 86_400_000
-      : 0;
+  const spanDays = firstIso && lastIso ? daysApart(firstIso, lastIso) : 0;
   const options: Intl.DateTimeFormatOptions =
     spanDays > SHORT_RANGE_DAYS
       ? { month: "short", year: "2-digit" }
@@ -70,6 +67,10 @@ export function asOf(snapshotDate: string | null, today: string): string | null 
 /** An ISO day moved by whole days, on the calendar (UTC), so time zones and DST don't shift it. */
 export const addDays = (iso: string, days: number): string =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Calendar days from one YYYY-MM-DD to another. Read as UTC, where every day has 24 hours. */
+export const daysApart = (fromIso: string, toIso: string): number =>
+  (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000;
 
 /** A real calendar day written YYYY-MM-DD (not 2026-02-30). */
 export const isDay = (s: string): boolean =>
