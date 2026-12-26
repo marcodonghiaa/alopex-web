@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { Icon, iconOf, isIconName } from "./icon";
-import { CATEGORY_ICON_NAMES, ICON_LABELS, ICON_NODES } from "./icon-nodes";
+import { CATEGORY_ICON_NAMES, ICON_LABELS, ICONS } from "./icon-set";
 import { CATEGORIES } from "@/lib/categories";
 
-describe("Alopex icons", () => {
-  it("draws an icon on the shared grid and stroke, in the text colour", () => {
+describe("icons", () => {
+  it("draws the Lucide icon behind a name, in the text colour", () => {
     const { container } = render(<Icon name="crypto" />);
     const svg = container.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(svg.getAttribute("stroke")).toBe("currentColor");
-    expect(svg.getAttribute("stroke-width")).toBe("1.5");
+    expect(svg.getAttribute("stroke-width")).toBe("2");
     expect(svg.getAttribute("fill")).toBe("none");
     expect(svg.getAttribute("aria-hidden")).toBe("true");
-    expect(svg.children).toHaveLength(ICON_NODES.crypto.length);
+    expect(svg.classList.contains("lucide-bitcoin")).toBe(true);
   });
 
   it("is named for screen readers when given a label", () => {
@@ -26,7 +26,7 @@ describe("Alopex icons", () => {
   it("iconOf makes a component that passes the class on", () => {
     const Budgets = iconOf("budgets");
     const { container } = render(<Budgets className="size-5" />);
-    expect(container.querySelector("svg")!.getAttribute("class")).toBe("size-5");
+    expect(container.querySelector("svg")!.classList.contains("size-5")).toBe(true);
     expect(container.querySelector("[data-icon='budgets']")).not.toBeNull();
   });
 
@@ -36,20 +36,14 @@ describe("Alopex icons", () => {
       expect(isIconName(bad)).toBe(false);
   });
 
-  it("every icon is plain stroked shapes: no colours, fills other than none, scripts or links", () => {
-    for (const [name, nodes] of Object.entries(ICON_NODES)) {
-      expect(nodes.length, name).toBeGreaterThan(0);
-      for (const [tag, attrs] of nodes) {
-        expect(["path", "circle", "rect"], name).toContain(tag);
-        for (const [k, v] of Object.entries(attrs)) {
-          expect(
-            ["d", "cx", "cy", "r", "x", "y", "width", "height", "rx", "strokeDasharray"],
-            `${name} ${k}`,
-          ).toContain(k);
-          expect(v, name).not.toMatch(/[<>"#]/);
-        }
-      }
-    }
+  it("every name draws its own icon, so no two names look the same", () => {
+    const drawings = Object.keys(ICONS).map((name) => {
+      const { container } = render(<Icon name={name as keyof typeof ICONS} />);
+      const svg = container.querySelector("svg")!;
+      expect(svg.children.length, name).toBeGreaterThan(0);
+      return svg.innerHTML;
+    });
+    expect(new Set(drawings).size).toBe(drawings.length);
   });
 
   it("the picker offers only real icons, each with a label, and every built-in category has one", () => {

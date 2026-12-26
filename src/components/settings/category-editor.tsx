@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { CategoryAvatar } from "@/components/category-avatar";
 import { Icon } from "@/components/icons/icon";
-import { CATEGORY_ICON_NAMES, ICON_LABELS, type IconName } from "@/components/icons/icon-nodes";
+import { CATEGORY_ICON_NAMES, ICON_LABELS, type IconName } from "@/components/icons/icon-set";
 import {
   ALWAYS_SHOWN,
   CATEGORIES,
