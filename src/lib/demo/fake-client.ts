@@ -831,6 +831,31 @@ class Store {
       error: null,
     };
   }
+  /** Mirror of settle_splits: all of the bills, or none when one is no longer open. */
+  settleSplits(args: Record<string, unknown>) {
+    const fail = (message: string) => ({ data: null, error: { message, code: "P0001" } });
+    const settled = args["p_settled"];
+    if (settled == null) return fail("Settled or open is required");
+    const keys = args["p_rows"];
+    if (!Array.isArray(keys) || keys.length === 0) return fail("No splits to save");
+    if (keys.length > 5000) return fail("Too many splits at once");
+    const id = (r: Record<string, unknown>) =>
+      JSON.stringify([r["account_uid"], r["entry_reference"]]);
+    const wanted = new Set(keys.map(id));
+    const rows = (this.db["transactions"] ?? []).filter(
+      (t) => wanted.has(id(t)) && (!settled || (!t["owed_settled"] && !t["deleted_at"])),
+    );
+    if (settled && rows.length !== wanted.size)
+      return fail("These splits changed since the page loaded. Check the new total and try again.");
+    for (const t of rows)
+      Object.assign(t, {
+        owed_settled: settled,
+        settled_at: settled ? new Date().toISOString() : null,
+        settled_by_account: null,
+        settled_by_ref: null,
+      });
+    return { data: null, error: null };
+  }
   /** Mirror of undo_payback. */
   undoPayback(args: Record<string, unknown>) {
     const txs = this.db["transactions"] ?? [];
@@ -1335,8 +1360,13 @@ export function createFakeClient(now: Date = new Date()): SupabaseClient<Databas
                                               error: null,
                                             }
                                           : fn === "get_splitwise_connection"
-                                            ? { data: [demoSplitwiseConnection(now)], error: null }
-                                            : { data: null, error: DISABLED },
+                                            ? {
+                                                data: [demoSplitwiseConnection(now)],
+                                                error: null,
+                                              }
+                                            : fn === "settle_splits"
+                                              ? store.settleSplits(args)
+                                              : { data: null, error: DISABLED },
     functions: {
       invoke: async (name: string, opts?: { body?: Record<string, unknown> }) =>
         name === "add-holding"
