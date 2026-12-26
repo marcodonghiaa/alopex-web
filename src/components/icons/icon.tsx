@@ -1,30 +1,22 @@
-import { createElement, type ComponentType } from "react";
-import { ICON_NODES, type IconName } from "./icon-nodes";
+import type { ComponentType } from "react";
+import { ICONS, type IconName } from "./icon-set";
 
-export { isIconName } from "./icon-nodes";
+export { isIconName } from "./icon-set";
 
 export type IconProps = { className?: string; "aria-label"?: string };
 export type IconComponent = ComponentType<IconProps>;
 
-/** One icon of the Alopex set, in the text colour; decorative unless given an aria-label. */
+/** One named Lucide icon, in the text colour; decorative unless given an aria-label. */
 export function Icon({ name, className, "aria-label": label }: IconProps & { name: IconName }) {
+  const Drawing = ICONS[name];
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+    <Drawing
       className={className ?? "size-6"}
       data-icon={name}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-    >
-      {ICON_NODES[name].map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
-    </svg>
+    />
   );
 }
 

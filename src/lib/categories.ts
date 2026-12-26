@@ -113,7 +113,7 @@ export function categoryIconName(category: string | null | undefined): string | 
   if (!category || category === UNCATEGORIZED_LABEL) return null;
   const picked = looks.get(category)?.icon;
   if (picked) return picked;
-  // A built-in's icon is its name in kebab case (names from the Alopex icon set).
+  // A built-in's icon is its name in kebab case (names from components/icons/icon-set.ts).
   return (CATEGORIES as ReadonlyArray<string>).includes(category)
     ? category.toLowerCase().replace(/ /g, "-")
     : null;
