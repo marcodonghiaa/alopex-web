@@ -1515,6 +1515,10 @@ export type Database = {
         Args: { p_account: string; p_ref: string; p_contact: string; p_remember?: boolean };
         Returns: Json;
       };
+      settle_splits: {
+        Args: { p_rows: Json; p_settled: boolean };
+        Returns: undefined;
+      };
       undo_payback: {
         Args: { p_account: string; p_ref: string; p_forget?: boolean };
         Returns: Json;

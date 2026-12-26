@@ -21,13 +21,24 @@ let updateError: Error | null = null;
 // When set, updates wait for it: a slow network.
 let updateGate: Promise<void> | null = null;
 let existingRule: Array<{ id: string }> = [];
+// settle_splits calls. The backend lacks the function when `settleMissing` is set.
+const settles: Array<{ p_rows: Array<unknown>; p_settled: boolean }> = [];
+let settleError: Error | null = null;
+let settleMissing = false;
+async function settleRpc(args: (typeof settles)[number]) {
+  settles.push(args);
+  const error = settleMissing ? { code: "PGRST202", message: "missing" } : settleError;
+  if (updateGate && !settleMissing) await updateGate;
+  return { data: null, error };
+}
 
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (...args: unknown[]) => rpc(...args),
+    rpc: (...args: unknown[]) =>
+      args[0] === "settle_splits" ? settleRpc(args[1] as (typeof settles)[number]) : rpc(...args),
     auth: { getUser: () => getUser() },
     from: (table: string) => {
       const call: Call = { table, update: null, eq: {}, is: {}, in: {} };
@@ -159,6 +170,9 @@ beforeEach(() => {
   updateError = null;
   updateGate = null;
   existingRule = [];
+  settles.length = 0;
+  settleError = null;
+  settleMissing = false;
 });
 
 describe("success toast action", () => {
@@ -456,8 +470,8 @@ describe("transaction mutations are scoped to one account", () => {
       expect(keys).toContain(k);
   });
 
-  // protects=the Settle button; fails_when=it writes the wrong row or leaves settled_at stale
-  it("settling a split marks that row settled with a date, and unsettling clears it", async () => {
+  // protects=the Settle button; fails_when=it saves the wrong row or the wrong state
+  it("settling a split saves that row as settled, and unsettling reopens it", async () => {
     const { queryClient, wrapper } = setup();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
@@ -467,10 +481,44 @@ describe("transaction mutations are scoped to one account", () => {
     expect(
       queryClient.getQueryData<Array<{ owed_settled: boolean }>>(["splits"])?.[0],
     ).toMatchObject({ owed_settled: true });
+    await act(() => result.current.mutateAsync({ txs: [tx], settled: false }));
+    expect(settles).toEqual([
+      { p_rows: [tx], p_settled: true },
+      { p_rows: [tx], p_settled: false },
+    ]);
+    expect(calls).toHaveLength(0);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["splits"] });
+  });
+
+  // protects=one refund never counted twice; fails_when="Settle all" is split into several
+  // requests, and a payback from another device lands between them
+  it("settles bills of several accounts, and more than 50, in one request", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
+    const txs = Array.from({ length: 120 }, (_, i) => ({
+      account_uid: `a${i % 3}`,
+      entry_reference: `r${i}`,
+      creditor_name: "not sent",
+    }));
+    await act(() => result.current.mutateAsync({ txs, settled: true }));
+    expect(settles).toHaveLength(1);
+    expect(settles[0]!.p_rows).toEqual(
+      txs.map(({ account_uid, entry_reference }) => ({ account_uid, entry_reference })),
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  // protects=settling on a backend without the migration; fails_when=the button stops working there
+  it("saves the old way when the backend has no settle_splits", async () => {
+    settleMissing = true;
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
+    const tx = { account_uid: "a2", entry_reference: "r1" };
+    await act(() => result.current.mutateAsync({ txs: [tx], settled: true }));
     expect(calls[0]?.eq).toEqual({ account_uid: "a2" });
     expect(calls[0]?.in).toEqual({ entry_reference: ["r1"] });
     // By hand, so no longer tied to a payment: undoing that payment leaves the bill alone.
-    expect(calls[0]?.update).toMatchObject({
+    expect(calls[0]?.update).toEqual({
       owed_settled: true,
       settled_at: expect.any(String),
       settled_by_account: null,
@@ -483,7 +531,26 @@ describe("transaction mutations are scoped to one account", () => {
       settled_by_account: null,
       settled_by_ref: null,
     });
+  });
+
+  // protects=the refusal; fails_when=a refused list is saved the old way anyway
+  it("does not save the old way when the database refuses the list", async () => {
+    const { toast } = await import("sonner");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { queryClient, wrapper } = setup();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
+    const tx = { account_uid: "a1", entry_reference: "r1" };
+    queryClient.setQueryData(["splits"], [{ ...tx, owed_settled: false }]);
+    const message =
+      "These splits changed since the page loaded. Check the new total and try again.";
+    settleError = Object.assign(new Error(message), { code: "P0001" });
+    await act(() => result.current.mutateAsync({ txs: [tx], settled: true }).catch(() => {}));
+    expect(calls).toHaveLength(0);
+    expect(queryClient.getQueryData(["splits"])).toEqual([{ ...tx, owed_settled: false }]);
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't save", { description: message });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["splits"] });
+    log.mockRestore();
   });
 
   // H129: "Settle all" fired one mutation per bill and toasted before any finished; one failure
@@ -506,15 +573,15 @@ describe("transaction mutations are scoped to one account", () => {
         .map((r) => r.owed_settled);
     const announce = vi.fn();
 
-    updateError = new Error("boom");
+    settleError = new Error("boom");
     await act(() =>
       result.current.mutateAsync({ txs: [a, b], settled: true, announce }).catch(() => {}),
     );
     expect(announce).not.toHaveBeenCalled();
     expect(settled()).toEqual([false, false]);
 
-    updateError = null;
-    calls.length = 0;
+    settleError = null;
+    settles.length = 0;
     let release: () => void = () => {};
     updateGate = new Promise((r) => (release = r));
     act(() => result.current.mutate({ txs: [a, b], settled: true, announce }));
@@ -522,8 +589,8 @@ describe("transaction mutations are scoped to one account", () => {
     expect(announce).not.toHaveBeenCalled();
     release();
     await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    // One request for both bills of the account.
-    expect(calls).toHaveLength(1);
+    // One request for both bills.
+    expect(settles).toHaveLength(1);
   });
 
   it("bulk update sends one statement per account and changes only the chosen rows", async () => {
@@ -1239,11 +1306,11 @@ describe("payback answers", () => {
     for (const [name, answer] of answers) {
       let release: () => void = () => {};
       updateGate = new Promise((r) => (release = r));
-      calls.length = 0;
+      settles.length = 0;
       rpc.mockClear();
       rpc.mockResolvedValueOnce({ data: result, error: null });
       act(() => hooks.current.settle.mutate({ txs: [bill], settled: true }));
-      await waitFor(() => expect(calls).toHaveLength(1));
+      await waitFor(() => expect(settles).toHaveLength(1));
       act(() => answer());
       await act(() => new Promise((r) => setTimeout(r, 20)));
       expect(rpc).not.toHaveBeenCalled();
@@ -1262,18 +1329,18 @@ describe("payback answers", () => {
     const reloads = () => invalidate.mock.calls.length;
     const gates: Array<() => void> = [];
     const hold = () => (updateGate = new Promise((r) => gates.push(r)));
-    calls.length = 0;
+    settles.length = 0;
     hold();
     act(() =>
       hook.current.mutate({ txs: [{ account_uid: "a1", entry_reference: "b1" }], settled: true }),
     );
-    await waitFor(() => expect(calls).toHaveLength(1));
+    await waitFor(() => expect(settles).toHaveLength(1));
     hold();
     act(() =>
       hook.current.mutate({ txs: [{ account_uid: "a1", entry_reference: "b2" }], settled: true }),
     );
     await act(async () => gates[0]?.());
-    await waitFor(() => expect(calls).toHaveLength(2));
+    await waitFor(() => expect(settles).toHaveLength(2));
     expect(reloads()).toBe(0);
     await act(async () => gates[1]?.());
     await waitFor(() => expect(reloads()).toBe(1));

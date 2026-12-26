@@ -1524,6 +1524,36 @@ describe("fake client: payback matching mirrors the database", () => {
     });
   });
 
+  it("settle_splits settles the whole list or none of it, and reopens it", async () => {
+    const c = await seed([
+      row("ss-b1", { amount: 20, personal_amount: 10, owed_by: "Gio" }),
+      row("ss-b2", { amount: 30, personal_amount: 10, owed_by: "Gio", owed_settled: true }),
+      row("ss-b3", { amount: 40, personal_amount: 10, owed_by: "Gio" }),
+    ]);
+    const save = (refs: Array<string>, settled: boolean) =>
+      c.rpc("settle_splits", {
+        p_rows: refs.map((entry_reference) => ({ account_uid: ACC, entry_reference })),
+        p_settled: settled,
+      });
+    const settled = async () => {
+      const { data } = await c
+        .from("transactions")
+        .select("entry_reference, owed_settled")
+        .in("entry_reference", ["ss-b1", "ss-b2", "ss-b3"]);
+      return data!
+        .filter((r) => r.owed_settled)
+        .map((r) => r.entry_reference)
+        .sort();
+    };
+    expect((await save(["ss-b1", "ss-b2"], true)).error?.message).toMatch(/changed since/);
+    expect(await settled()).toEqual(["ss-b2"]);
+    expect((await save(["ss-b1", "ss-b3"], true)).error).toBeNull();
+    expect(await settled()).toEqual(["ss-b1", "ss-b2", "ss-b3"]);
+    expect((await save(["ss-b1", "ss-b2", "ss-b3"], false)).error).toBeNull();
+    expect(await settled()).toEqual([]);
+    expect((await save([], true)).error?.message).toBe("No splits to save");
+  });
+
   it("asks for a contact before anything else, like the database", async () => {
     const c = await seed([
       row("ck-pay", {

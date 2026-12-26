@@ -4,6 +4,7 @@ import type { SplitRow } from "@/lib/splits";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
+import { isMissingFunction } from "@/lib/pg-errors";
 import { insertRule } from "@/lib/rules-query";
 import type { ReviewGroup, ReviewRow } from "@/lib/transfer-review";
 import { MAX_MATCH_TEXT } from "@/lib/rules";
@@ -446,6 +447,27 @@ export function useFlowMutation(queryClient: QueryClient, monthKey: string) {
 const PAYBACK_SCOPE = { id: "payback" };
 const SETTLE_KEY = ["settle-split"];
 
+// All bills go in one request, never split up: between two requests, a payback recorded on another
+// device could use a refund that the second one settles too. The database refuses the whole list when
+// one of its bills is no longer open.
+async function settleSplits(txs: Array<TxKey>, settled: boolean) {
+  const { error } = await supabase.rpc("settle_splits", {
+    p_rows: txs.map(({ account_uid, entry_reference }) => ({ account_uid, entry_reference })),
+    p_settled: settled,
+  });
+  if (!error) return;
+  if (!isMissingFunction(error)) throw error;
+  // The backend is older than migration 20270210000000: save one account at a time, as before.
+  await updateTxs(txs, {
+    owed_settled: settled,
+    settled_at: settled ? new Date().toISOString() : null,
+    // Settled or reopened by hand: no longer the work of a payment, so undoing that payment
+    // leaves this bill as you set it.
+    settled_by_account: null,
+    settled_by_ref: null,
+  });
+}
+
 // Marks a split as settled (or not): it then drops out of the open total on the Splitwise page.
 // Optimistic, so the button flips at once and a quick second tap reads the new state.
 export function useSettleSplitMutation(queryClient: QueryClient) {
@@ -456,15 +478,7 @@ export function useSettleSplitMutation(queryClient: QueryClient) {
   return useMutation<void, Error, Vars, Context>({
     mutationKey: SETTLE_KEY,
     scope: PAYBACK_SCOPE,
-    mutationFn: ({ txs, settled }) =>
-      updateTxs(txs, {
-        owed_settled: settled,
-        settled_at: settled ? new Date().toISOString() : null,
-        // Settled or reopened by hand: no longer the work of a payment, so undoing that payment
-        // leaves this bill as you set it.
-        settled_by_account: null,
-        settled_by_ref: null,
-      }),
+    mutationFn: ({ txs, settled }) => settleSplits(txs, settled),
     onMutate: ({ txs, settled }) => {
       const ids = new Set(txs.map(txId));
       return patchCache<SplitRow>(queryClient, ["splits"], (old) =>
