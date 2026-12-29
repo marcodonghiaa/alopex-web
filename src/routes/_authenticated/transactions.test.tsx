@@ -1958,6 +1958,26 @@ describe("Money not counted yet on Activity", () => {
     expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
   });
 
+  it("keeps the payback form closed when Undo brings the payment back", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    const first = credit();
+    const next = credit({ entry_reference: "c2", amount: 45, amount_eur: 45 });
+    show(first, next);
+    await open(/To review \(2\)/);
+    await click("Answer by hand");
+    await userEvent.click(screen.getByRole("checkbox", { name: /€80.00/ }));
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you €80.00/), "Anna");
+    rows["v_unexplained_credits"] = [next];
+    await click("Confirm");
+    await screen.findByRole("button", { name: /To review \(1\)/ });
+    rows["v_unexplained_credits"] = [first, next];
+    toastSuccess.mock.calls[0]![1].action.onClick();
+    await screen.findByRole("button", { name: /To review \(2\)/ });
+    expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
+  });
+
   it("closes the payback form without recording anything", async () => {
     rows["splitwise_balances"] = [owes("Anna", 30)];
     show(credit());

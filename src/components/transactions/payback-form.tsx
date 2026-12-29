@@ -58,7 +58,9 @@ export function PaybackForm({
           payment,
           contact: debtor.name,
           transferAnswer,
-          announce: (result) =>
+          announce: (result) => {
+            // Closed here, on success only: a payment that Undo brings back must not reopen the form.
+            onClose();
             toast.success(
               paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
               {
@@ -68,7 +70,8 @@ export function PaybackForm({
                   onClick: () => undo.mutate({ payment, forget: result.linked, transferAnswer }),
                 },
               },
-            ),
+            );
+          },
         });
       }}
     >

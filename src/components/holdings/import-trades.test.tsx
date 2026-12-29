@@ -2529,6 +2529,31 @@ describe("ImportTrades", () => {
       expect(options).not.toHaveProperty("action");
     });
 
+    it("fills in more than a hundred deposits, a hundred at most per request", async () => {
+      db.accounts.push({ iban: MINE });
+      const numbers = Array.from({ length: 101 }, (_, i) => i + 1);
+      db.events.push(...numbers.map((n) => savedDeposit(n)));
+      open("stock");
+      pickText(
+        /Trade Republic/,
+        [
+          `${header},"counterparty_iban"`,
+          ...numbers.map(
+            (n) =>
+              `"2026-03-01T09:00:00Z","2026-03-01","DEFAULT","CASH","CUSTOMER_INBOUND","","","","","","100.00","","","EUR","deposit-${n}","${MINE}"`,
+          ),
+        ].join("\n"),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Update 101 deposits" }));
+      const saved = numbers.map((n) => `saved-${n}`);
+      await waitFor(() =>
+        expect(db.updated).toEqual([
+          ["investment_events", { sender: "own" }, [["id", saved.slice(0, 100)]]],
+          ["investment_events", { sender: "own" }, [["id", ["saved-101"]]]],
+        ]),
+      );
+    });
+
     it("Undo after a mixed import deletes only the rows that import added", async () => {
       db.accounts.push({ iban: MINE });
       db.events.push(savedDeposit(1));
