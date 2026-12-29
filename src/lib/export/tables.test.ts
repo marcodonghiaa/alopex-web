@@ -13,6 +13,17 @@ describe("EXPORT_TABLES", () => {
     );
   });
 
+  // protects=paybacks reach data.json, and paging never skips or repeats one of their rows.
+  // fails_when=a payback table is dropped, or its order stops matching its primary key.
+  it("includes split shares and paybacks, ordered by their primary keys", () => {
+    expect(EXPORT_TABLES).toEqual(
+      expect.arrayContaining([
+        { name: "payment_shares", order: ["account_uid", "entry_reference", "person_key"] },
+        { name: "payback_uses", order: ["id"] },
+      ]),
+    );
+  });
+
   it("lists each table once", () => {
     expect(new Set(names).size).toBe(names.length);
   });
