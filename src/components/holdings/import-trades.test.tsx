@@ -19,6 +19,12 @@ const db = vi.hoisted(() => ({
   rpcError: null as null | Record<string, unknown>,
   upsertError: null as string | null,
   eventsDown: false,
+  /** Your bank accounts, as the accounts table answers. */
+  accounts: [] as Array<{ iban: string | null }>,
+  accountsDown: false,
+  /** The accounts request that never answers: still loading. */
+  accountsHang: false,
+  updateError: null as string | null,
   // The saved investment_events never arrive (still loading).
   eventsHang: false,
   signedOut: false,
@@ -46,6 +52,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/integrations/supabase/client", () => {
   const tables: Record<string, Array<Record<string, unknown>>> = {
+    accounts: db.accounts,
     portfolio_holdings: db.stocks,
     crypto_holdings: [
       { asset_symbol: "BTC", amount: 0.008, name: "Bitcoin", source: "Ledger" },
@@ -71,11 +78,15 @@ vi.mock("@/integrations/supabase/client", () => {
     const down =
       (rows === tables["fx_rates"] && db.ratesDown) ||
       (rows === tables["investment_events"] && db.eventsDown) ||
+      (rows === tables["accounts"] && db.accountsDown) ||
       ((rows === tables["portfolio_holdings"] || rows === tables["crypto_holdings"]) &&
         db.holdingsDown);
-    const result = Promise.resolve(
-      down ? { data: null, error: { message: "offline" } } : { data: rows, error: null },
-    );
+    const hangs = rows === tables["accounts"] && db.accountsHang;
+    const result: Promise<unknown> = hangs
+      ? new Promise(() => {})
+      : Promise.resolve(
+          down ? { data: null, error: { message: "offline" } } : { data: rows, error: null },
+        );
     return Object.assign(result, {
       eq: () => query(rows),
       gte: () => query(rows),
@@ -109,7 +120,9 @@ vi.mock("@/integrations/supabase/client", () => {
           db.updated.push([table, patch, where]);
           const chain = {
             eq: (c: string, v: unknown) => (where.push([c, v]), chain),
-            then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+            in: (c: string, v: unknown) => (where.push([c, v]), chain),
+            then: (resolve: (v: unknown) => void) =>
+              resolve({ error: db.updateError ? { message: db.updateError } : null }),
           };
           return chain;
         },
@@ -269,6 +282,10 @@ describe("ImportTrades", () => {
     db.upsertError = null;
     db.upsertSaved = null;
     db.eventsDown = false;
+    db.accounts.length = 0;
+    db.accountsDown = false;
+    db.accountsHang = false;
+    db.updateError = null;
     db.holdingsDown = false;
     db.eventsHang = false;
     db.getUserCalls = 0;
@@ -2445,6 +2462,145 @@ describe("ImportTrades", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Save 1 row" }));
       await waitFor(() => expect(toast.success).toHaveBeenCalled());
       expect(vi.mocked(toast.success).mock.lastCall).toEqual(["Nothing new imported", undefined]);
+    });
+  });
+
+  describe("who sent a deposit to the broker", () => {
+    const MINE = "XX00TEST0000000000000001";
+    const SOMEONE = "XX00TEST0000000000000002";
+    const [header] = readFileSync("src/lib/brokers/fixtures/trade_republic.csv", "utf8").split(
+      "\n",
+    );
+    /** A Trade Republic file with one deposit per IBAN; "" is a file that doesn't say. */
+    const deposits = (...ibans: Array<string>) =>
+      [
+        `${header},"counterparty_iban"`,
+        ...ibans.map(
+          (iban, i) =>
+            `"2026-03-0${i + 1}T09:00:00Z","2026-03-0${i + 1}","DEFAULT","CASH","CUSTOMER_INBOUND","","","","","","100.00","","","EUR","deposit-${i + 1}","${iban}"`,
+        ),
+      ].join("\n");
+    const senders = () =>
+      db.upserted.flatMap(([, rows]) => rows).map((r) => [r["external_id"], r["sender"]]);
+
+    it("saves whether it came from your own account, and never the IBAN", async () => {
+      db.accounts.push({ iban: MINE }, { iban: null });
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE, SOMEONE, ""));
+      fireEvent.click(await screen.findByRole("button", { name: "Save 3 rows" }));
+      await waitFor(() => expect(db.upserted).toHaveLength(1));
+      expect(senders()).toEqual([
+        ["deposit-1", "own"],
+        ["deposit-2", "other"],
+        ["deposit-3", null],
+      ]);
+      expect(JSON.stringify([db.upserted, db.updated, db.rpc, db.invoked])).not.toContain(
+        "XX00TEST",
+      );
+    });
+
+    /** A deposit saved by an earlier import, before the sender was kept. */
+    const savedDeposit = (n: number, sender: string | null = null) => ({
+      id: `saved-${n}`,
+      kind: "deposit",
+      source: "trade_republic",
+      external_id: `deposit-${n}`,
+      sender,
+    });
+
+    it("importing the same file again fills in the deposits saved before, with no Undo", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1), savedDeposit(2), savedDeposit(3));
+      db.match = { matched: 1, cleared: 0, unmatched: 0 };
+      vi.mocked(toast.success).mockClear();
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE, SOMEONE, ""));
+      expect(await screen.findByText(/Adds who sent 2 deposits you imported before/)).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: "Update 2 deposits" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(db.updated).toEqual([
+        ["investment_events", { sender: "own" }, [["id", ["saved-1"]]]],
+        ["investment_events", { sender: "other" }, [["id", ["saved-2"]]]],
+      ]);
+      expect(db.upserted).toEqual([]);
+      expect(db.matchCalls).toBe(1);
+      const [title, options] = vi.mocked(toast.success).mock.lastCall!;
+      expect(title).toBe("Updated 2 deposits");
+      expect(options).not.toHaveProperty("action");
+    });
+
+    it("Undo after a mixed import deletes only the rows that import added", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1));
+      vi.mocked(toast.success).mockClear();
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE, SOMEONE));
+      fireEvent.click(await screen.findByRole("button", { name: "Save 1 row" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(db.updated).toEqual([["investment_events", { sender: "own" }, [["id", ["saved-1"]]]]]);
+      const options = vi.mocked(toast.success).mock.lastCall?.[1] as unknown as {
+        action: { onClick: () => void };
+      };
+      options.action.onClick();
+      await waitFor(() =>
+        expect(vi.mocked(toast.success).mock.lastCall?.[0]).toBe("Import undone"),
+      );
+      expect(db.deleted).toEqual([["investment_events", "id", ["event-1"]]]);
+    });
+
+    it("keeps what is saved, except a sender whose account you have added since", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1, "other"), savedDeposit(2, "own"), savedDeposit(3, "own"));
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE, SOMEONE, ""));
+      fireEvent.click(await screen.findByRole("button", { name: "Update 1 deposit" }));
+      await waitFor(() => expect(db.updated).toHaveLength(1));
+      expect(db.updated).toEqual([["investment_events", { sender: "own" }, [["id", ["saved-1"]]]]]);
+    });
+
+    it("waits for your accounts before saving a file with deposits", async () => {
+      db.accountsHang = true;
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE));
+      expect(await screen.findByRole("button", { name: "Save 1 row" })).toBeDisabled();
+    });
+
+    it("your accounts can't be loaded: the import still saves, says so, and guesses no sender", async () => {
+      db.accountsDown = true;
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE));
+      expect(
+        await screen.findByText(
+          "Couldn't load your accounts, so this import won't say who sent your deposits. Import the file again later to add it.",
+        ),
+      ).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: "Save 1 row" }));
+      await waitFor(() => expect(db.upserted).toHaveLength(1));
+      expect(senders()).toEqual([["deposit-1", null]]);
+    });
+
+    it("the senders can't be saved: says what was saved and what to do", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1));
+      db.updateError = "offline";
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE, SOMEONE));
+      fireEvent.click(await screen.findByRole("button", { name: "Save 1 row" }));
+      expect(
+        await screen.findByText(
+          /1 income and cash row saved, but who sent your earlier deposits wasn't \(offline\)\. Import the file again to save it\./,
+        ),
+      ).toBeVisible();
+    });
+
+    it("only senders to save and it fails: shows the reason", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1));
+      db.updateError = "offline";
+      open("stock");
+      pickText(/Trade Republic/, deposits(MINE));
+      fireEvent.click(await screen.findByRole("button", { name: "Update 1 deposit" }));
+      expect(await screen.findByText(/offline/)).toBeVisible();
     });
   });
 });

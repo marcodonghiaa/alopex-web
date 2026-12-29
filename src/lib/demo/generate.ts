@@ -17,7 +17,13 @@ import {
   sum,
   type DemoDb,
 } from "./helpers";
-import { dailyTransactions, monthlyTransactions, signedEur, tx } from "./bank-activity";
+import {
+  CSV_CORRECTED,
+  dailyTransactions,
+  monthlyTransactions,
+  signedEur,
+  tx,
+} from "./bank-activity";
 import { deriveViews } from "./views";
 
 // Fake data for the public demo. A pure function of the calendar day: same day, same numbers; a
@@ -208,10 +214,11 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     },
   ].map((a) => ({
     ...a,
-    // No bank fields: the demo accounts keep grouping by label, as before bank_name existed.
+    // Only the savings account names its bank, one whose CSV can be imported. The others keep
+    // grouping by label, as before bank_name existed.
     bank_country: null,
     bank_logo: null,
-    bank_name: null,
+    bank_name: a.uid === SAVINGS ? "Trade Republic" : null,
     consent_valid_until: `${iso(todayNum + 80)}T00:00:00Z`,
     created_at: stamp(iso(days[0]!)),
     identification_hash: null,
@@ -307,7 +314,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
 
   // A quarterly distribution from the equity fund and monthly interest on cash, so the income
   // part of returns has something to show.
-  const investment_events: DemoDb["investment_events"] = days
+  const incomeEvents: DemoDb["investment_events"] = days
     .filter((n) => new Date(`${iso(n)}T12:00:00Z`).getUTCDate() === 15)
     .flatMap((n, i) => {
       const date = iso(n);
@@ -323,6 +330,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
         note: null,
         source: null,
         external_id: null,
+        sender: null,
         created_at: stamp(date),
         user_id,
       };
@@ -330,6 +338,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
         ...base,
         id: `demo-event-i${i}`,
         kind: "interest",
+        source: "trade_republic",
         asset_kind: null,
         key: null,
         amount_eur: 4.2,
@@ -352,6 +361,22 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
         },
       ];
     });
+  // The imported row that says one of the unnamed payments in was the user's own money.
+  const investment_events = [
+    ...incomeEvents,
+    ...incomeEvents.slice(0, 1).map((e) => ({
+      ...e,
+      id: "demo-event-own",
+      event_date: iso(todayNum - CSV_CORRECTED),
+      created_at: stamp(iso(todayNum - CSV_CORRECTED)),
+      kind: "deposit",
+      amount_eur: 150,
+      tax_eur: 0,
+      source: "trade_republic",
+      sender: "own",
+      raw_type: "CASH|CUSTOMER_INBOUND",
+    })),
+  ];
 
   const crypto_holdings: DemoDb["crypto_holdings"] = COINS.map((c) => ({
     amount: c.amount,
@@ -694,6 +719,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     v_splitwise_eur: [],
     v_subscriptions: [],
     v_transactions_eur: [],
+    v_unexplained_credits: [],
   };
   const views = deriveViews(db);
   return { ...db, ...views, recurring_streams: demoStreams(views.v_subscriptions, todayNum) };

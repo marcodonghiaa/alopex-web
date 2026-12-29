@@ -7,6 +7,12 @@ import { plural } from "@/lib/plural";
  */
 export const BANK_MATCHED_BROKERS: ReadonlySet<string> = new Set(["trade_republic"]);
 
+/** The matched broker behind a bank account, by the bank's name; undefined for any other bank. */
+export function brokerOfBank(bankName: string): string | undefined {
+  const id = bankName.trim().toLowerCase().replace(/\s+/g, "_");
+  return BANK_MATCHED_BROKERS.has(id) ? id : undefined;
+}
+
 export interface BrokerMatch {
   matched: number;
   cleared: number;

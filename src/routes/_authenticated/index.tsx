@@ -1,6 +1,8 @@
 import { formatNumber, numberFormat } from "@/lib/locale";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { formatMoney as formatPayment } from "@/lib/transactions";
 import { useQuery } from "@tanstack/react-query";
+import { isUnimportedSale, unexplainedCreditsQuery } from "@/lib/unexplained-credits";
 import { useMemo, useState } from "react";
 import { trendSummary } from "@/lib/chart-summary";
 import { supabase } from "@/integrations/supabase/client";
@@ -66,6 +68,33 @@ async function fetchLatestFxRates(): Promise<Record<string, FxRate>> {
     if (!(row.currency in latest)) latest[row.currency] = row;
   }
   return latest;
+}
+
+/**
+ * A sale the user named by hand but hasn't imported: the money is in the bank and the investment is
+ * still in the portfolio, so the figure above counts it twice.
+ */
+function UnimportedSales() {
+  const credits = useQuery(unexplainedCreditsQuery);
+  const sales = (credits.data ?? []).filter(isUnimportedSale);
+  const [first] = sales;
+  if (!first) return null;
+  return (
+    <p className="mt-1.5 text-sm text-muted-foreground">
+      Too high until you import{" "}
+      {sales.length === 1
+        ? `a sale of ${formatPayment(first.amount, first.currency)}`
+        : `${sales.length} sales`}
+      .{" "}
+      <Link
+        to="/transactions"
+        search={{ review: true }}
+        className="underline underline-offset-2 hover:text-foreground"
+      >
+        Import the CSV
+      </Link>
+    </p>
+  );
 }
 
 function formatMoney(value: number, currency: Currency): string {
@@ -343,6 +372,7 @@ function NetWorthPage() {
                 1 {currency} = {formatNumber(rateToEur, 4)} EUR · ECB
               </p>
             )}
+            <UnimportedSales />
           </section>
 
           {/* Chart: one line, no grid; scrub it to read any day */}

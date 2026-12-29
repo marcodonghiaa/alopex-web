@@ -1,5 +1,6 @@
 import { DEMO_USER_ID, type DemoDb } from "./helpers";
 import { buildMonthly, buildSubscriptions, signedEur } from "./bank-activity";
+import { unexplainedCredits } from "./credits";
 
 type Derived = Pick<
   DemoDb,
@@ -10,6 +11,7 @@ type Derived = Pick<
   | "v_splitwise_eur"
   | "v_portfolio_latest"
   | "v_crypto_latest"
+  | "v_unexplained_credits"
 >;
 
 // Latest snapshot per holding, like the views' "distinct on ... order by snapshot_date desc".
@@ -118,9 +120,16 @@ export function deriveViews(db: DemoDb): Derived {
       : [];
   });
 
+  // The demo's "today" is the last day it has a net worth for.
+  const today = (db.v_net_worth_daily ?? []).reduce(
+    (a, r) => (r.snapshot_date! > a ? r.snapshot_date! : a),
+    "",
+  );
+
   return {
     v_portfolio_latest,
     v_crypto_latest,
+    v_unexplained_credits: today ? unexplainedCredits(db, today) : [],
     v_transactions_eur,
     ...buildMonthly(v_transactions_eur, v_splitwise_eur, db.spend_history),
     v_subscriptions: buildSubscriptions(live, db.subscription_billing_overrides),

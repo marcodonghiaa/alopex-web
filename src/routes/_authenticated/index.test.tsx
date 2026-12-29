@@ -58,14 +58,19 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     children,
     to,
     hash,
+    search,
     className,
   }: {
     children: React.ReactNode;
     to?: string;
     hash?: string;
+    search?: Record<string, unknown>;
     className?: string;
   }) => (
-    <a href={hash ? `${to}#${hash}` : to} className={className}>
+    <a
+      href={hash ? `${to}#${hash}` : search ? `${to}?${JSON.stringify(search)}` : to}
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -424,5 +429,58 @@ describe("Net worth page loader", () => {
     const loader = Route.options.loader as (a: { context: { queryClient: QueryClient } }) => void;
     loader({ context: { queryClient } });
     expect(prefetch).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["net-worth"] }));
+  });
+});
+
+// protects=an answered but not imported sale counts twice (the money and the investment), and the
+// page says so; fails_when=the reminder is missing, stays after the import, or leads nowhere
+describe("Net worth with a sale not imported yet", () => {
+  const credit = (over: Record<string, unknown> = {}) => ({
+    account_uid: "a1",
+    entry_reference: "c1",
+    booking_date: "2026-01-10",
+    currency: "EUR",
+    amount: 200,
+    amount_eur: 200,
+    pending: false,
+    state: "answered",
+    credit_answer: "sold_investment",
+    ...over,
+  });
+  const renderPage = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+
+  it("says the figure is too high until the CSV is imported", async () => {
+    rowsFor["v_unexplained_credits"] = [credit()];
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Import the CSV" });
+    expect(link).toHaveAttribute("href", '/transactions?{"review":true}');
+    expect(link.closest("p")).toHaveTextContent(
+      "Too high until you import a sale of €200.00. Import the CSV",
+    );
+  });
+
+  it("counts several sales", async () => {
+    rowsFor["v_unexplained_credits"] = [credit(), credit({ entry_reference: "c2" })];
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Import the CSV" });
+    expect(link.closest("p")).toHaveTextContent("Too high until you import 2 sales.");
+  });
+
+  it("goes quiet once a CSV confirms the sale, and for any other answer", async () => {
+    rowsFor["v_unexplained_credits"] = [
+      credit({ state: "csv" }),
+      credit({ entry_reference: "c2", credit_answer: "own_money" }),
+    ];
+    renderPage();
+    await screen.findByRole("region", { name: "Net worth today" });
+    await screen.findByRole("radio", { name: "USD" });
+    // Long enough for the payments to have loaded too.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Too high until/)).toBeNull();
   });
 });

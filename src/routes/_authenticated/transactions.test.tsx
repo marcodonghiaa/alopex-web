@@ -19,10 +19,13 @@ const cap = vi.hoisted(() => ({ rows: 1000 }));
 let rpcResult: { data: unknown; error: { message: string } | null } = { data: [], error: null };
 const invoke = vi.hoisted(() => vi.fn());
 const rpcCalls: Array<[string, unknown]> = [];
+/** Database functions that fail, by name. */
+const failRpc = new Set<string>();
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     rpc: (fn: string, args: unknown) => {
       rpcCalls.push([fn, args]);
+      if (failRpc.has(fn)) return Promise.resolve({ data: null, error: { message: "refused" } });
       return Promise.resolve(rpcResult);
     },
     functions: { invoke },
@@ -88,14 +91,15 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 const toastSuccess = vi.fn();
+const toastError = vi.fn();
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), {
     success: (...a: unknown[]) => toastSuccess(...a),
-    error: vi.fn(),
+    error: (...a: unknown[]) => toastError(...a),
   }),
 }));
 
-let searchParams: Record<string, string> = {};
+let searchParams: Record<string, unknown> = {};
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -118,7 +122,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 
 import { Route } from "./transactions";
-import { formatDayHeading } from "@/lib/transactions";
+import { formatDayHeading, parseTransactionsSearch } from "@/lib/transactions";
 
 const Page = Route.options.component as () => React.JSX.Element;
 const renderPage = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
@@ -1519,5 +1523,474 @@ describe("Is this a subscription? on Activity", () => {
           .map(([, a]) => (a as { p_action: string }).p_action),
       ).toEqual(["dismiss", "undismiss"]),
     );
+  });
+});
+
+// Money a bank sent without saying where it came from: left out of income until it is explained.
+describe("Money not counted yet on Activity", () => {
+  const credit = (over: Record<string, unknown> = {}) => ({
+    account_uid: "tr",
+    entry_reference: "c1",
+    booking_date: "2026-03-02",
+    currency: "EUR",
+    amount: 80,
+    amount_eur: 80,
+    pending: false,
+    state: "waiting",
+    question_due: true,
+    credit_answer: null,
+    csv_says: null,
+    csv_corrected: false,
+    income_kind: null,
+    last_csv_date: null,
+    after_last_csv: null,
+    ...over,
+  });
+  const show = (...credits: Array<Record<string, unknown>>) => {
+    rows["accounts"] = [
+      { uid: "tr", label: null, currency: "EUR", bank_name: "Trade Republic" },
+      { uid: "other", label: null, currency: "EUR", bank_name: "Revolut" },
+    ];
+    rows["v_unexplained_credits"] = credits;
+    renderPage();
+  };
+  const open = async (name: RegExp) =>
+    userEvent.click(await screen.findByRole("button", { name, expanded: false }));
+  const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+  const answers = () => rpcCalls.filter(([fn]) => fn === "answer_credits").map(([, args]) => args);
+
+  beforeEach(() => {
+    rpcCalls.length = 0;
+    toastSuccess.mockClear();
+    toastError.mockClear();
+  });
+  afterEach(() => {
+    searchParams = {};
+    failRpc.clear();
+    failTable = null;
+    rpcResult = { data: [], error: null };
+  });
+
+  it("asks about a payment and saves the answer", async () => {
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Interest");
+    await waitFor(() =>
+      expect(answers()).toEqual([
+        { p_rows: [{ account_uid: "tr", entry_reference: "c1" }], p_answer: "interest" },
+      ]),
+    );
+  });
+
+  it("lets several payments share one answer, only the ones picked", async () => {
+    show(
+      credit(),
+      credit({ entry_reference: "c2", amount: 45, booking_date: "2026-02-10" }),
+      credit({ entry_reference: "c3", amount: 20, booking_date: "2026-01-15" }),
+    );
+    await open(/To review \(3\)/);
+    await click("Answer by hand");
+    const answer = () => screen.getByRole("button", { name: "Salary" }) as HTMLButtonElement;
+    expect(answer().disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /€80.00/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /€20.00/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /€45.00/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /€45.00/ }));
+    expect(screen.getByText(/2 picked/)).toBeTruthy();
+    await userEvent.click(answer());
+    await waitFor(() =>
+      expect(answers()).toEqual([
+        {
+          p_rows: [
+            { account_uid: "tr", entry_reference: "c1" },
+            { account_uid: "tr", entry_reference: "c3" },
+          ],
+          p_answer: "salary",
+        },
+      ]),
+    );
+  });
+
+  const interest = { state: "answered", question_due: false, credit_answer: "interest" };
+
+  it("lists an answer already given, outside the count, and changes it", async () => {
+    show(credit(interest));
+    await open(/^Your answers/);
+    expect(screen.queryByText(/To review/)).toBeNull();
+    const row = within(screen.getByRole("listitem", { name: /€80.00/ }));
+    expect(row.getByText(/Interest/)).toBeTruthy();
+    await click("Change");
+    await click("My own money");
+    await waitFor(() =>
+      expect(answers()).toEqual([
+        { p_rows: [{ account_uid: "tr", entry_reference: "c1" }], p_answer: "own_money" },
+      ]),
+    );
+  });
+
+  it("clears an answer, so the question comes back", async () => {
+    show(credit(interest));
+    await open(/^Your answers/);
+    await click("Clear");
+    await waitFor(() =>
+      expect(answers()).toEqual([
+        { p_rows: [{ account_uid: "tr", entry_reference: "c1" }], p_answer: null },
+      ]),
+    );
+  });
+
+  it("lists a payment that is too new or not booked yet, without asking about it", async () => {
+    show(
+      credit({ question_due: false }),
+      credit({ entry_reference: "c2", amount: 45, pending: true }),
+    );
+    await open(/^Money not counted yet/);
+    expect(screen.getByText(/too new to ask about/i)).toBeTruthy();
+    expect(screen.getByText("€80.00")).toBeTruthy();
+    expect(screen.getByText("€45.00")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Answer by hand" })).toBeNull();
+  });
+
+  it("opens the card from a link, asking for it in the address", async () => {
+    searchParams = { ...parseTransactionsSearch({ review: true }) };
+    show(credit());
+    expect(await screen.findByRole("button", { name: "Answer by hand" })).toBeTruthy();
+  });
+
+  it("says so when the payments can't be loaded", async () => {
+    failTable = "v_unexplained_credits";
+    show();
+    expect(await screen.findByText(/List may be incomplete/)).toBeTruthy();
+  });
+
+  it("says so when an answer isn't saved", async () => {
+    rpcResult = { data: null, error: { message: "Payment not found" } };
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Interest");
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        expect.stringContaining("Couldn't save. List refreshed."),
+        expect.anything(),
+      ),
+    );
+  });
+
+  const owes = (person: string, amount: number) => ({
+    group_name: "Trip",
+    person,
+    balance: -amount,
+    currency: "EUR",
+    is_me: false,
+    updated_at: "2026-03-01T00:00:00Z",
+    basis: "api",
+  });
+  const paybacks = () =>
+    rpcCalls.filter(([fn]) => fn === "record_payback" || fn === "undo_payback");
+
+  it("records a payment as someone paying you back", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30), owes("Ben", 12)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you €80.00/), "Ben");
+    await click("Confirm");
+    await waitFor(() =>
+      expect(paybacks()).toEqual([
+        ["record_payback", { p_account: "tr", p_ref: "c1", p_contact: "Ben", p_remember: true }],
+      ]),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith(
+      "Marked as Ben paying you back. Record it in Splitwise too.",
+      expect.anything(),
+    );
+  });
+
+  it("offers Payback for one payment at a time", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    show(credit(), credit({ entry_reference: "c2", amount: 45 }));
+    await open(/To review \(2\)/);
+    await click("Answer by hand");
+    await userEvent.click(screen.getByRole("checkbox", { name: /€80.00/ }));
+    await click("Payback");
+    expect(await screen.findByLabelText(/Who paid you €80.00/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("checkbox", { name: /€45.00/ }));
+    const payback = screen.getByRole("button", { name: "Payback" }) as HTMLButtonElement;
+    expect(payback.disabled).toBe(true);
+    expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
+    expect(screen.getByText(/Payback takes one payment at a time/)).toBeTruthy();
+  });
+
+  it("says so when nobody owes you, so there is no payback to record", async () => {
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    expect(await screen.findByText(/Nobody owes you anything/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  it("says so when who owes you can't be loaded", async () => {
+    failTable = "splitwise_balances";
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    expect(await screen.findByText(/Couldn't load who owes you/)).toBeTruthy();
+    expect(screen.queryByText(/Nobody owes you/)).toBeNull();
+  });
+
+  it("takes a payback back from the message, keeping a contact it didn't link", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you/), "Anna");
+    await click("Confirm");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    toastSuccess.mock.calls[0]![1].action.onClick();
+    await waitFor(() =>
+      expect(paybacks().at(-1)).toEqual([
+        "undo_payback",
+        { p_account: "tr", p_ref: "c1", p_forget: false },
+      ]),
+    );
+  });
+
+  it("turns an answer into a payback: takes the answer back first", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    show(credit({ state: "answered", question_due: false, credit_answer: "own_money" }));
+    await open(/^Your answers/);
+    await click("Change");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you €80.00/), "Anna");
+    await click("Confirm");
+    await waitFor(() => expect(paybacks()).toHaveLength(1));
+    expect(rpcCalls.map(([fn]) => fn).filter((fn) => /answer|payback/.test(fn))).toEqual([
+      "answer_credits",
+      "record_payback",
+    ]);
+    expect(answers()[0]).toEqual({
+      p_rows: [{ account_uid: "tr", entry_reference: "c1" }],
+      p_answer: null,
+    });
+  });
+
+  it("puts the answer back when the payback can't be recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    failRpc.add("record_payback");
+    show(credit({ state: "answered", question_due: false, credit_answer: "own_money" }));
+    await open(/^Your answers/);
+    await click("Change");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you/), "Anna");
+    await click("Confirm");
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(answers().map((a) => (a as { p_answer: unknown }).p_answer)).toEqual([
+      null,
+      "own_money",
+    ]);
+    expect(toastError.mock.calls[0]![0]).toBe("Couldn't save");
+  });
+
+  it("brings the earlier answer back when the payback is undone", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    show(credit({ state: "answered", question_due: false, credit_answer: "own_money" }));
+    await open(/^Your answers/);
+    await click("Change");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you/), "Anna");
+    await click("Confirm");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    toastSuccess.mock.calls[0]![1].action.onClick();
+    await waitFor(() => expect(answers()).toHaveLength(2));
+    expect(answers()[1]).toMatchObject({ p_answer: "own_money" });
+    expect(paybacks()).toHaveLength(2);
+  });
+
+  it("shows a recorded payback, and undoes it", async () => {
+    show(credit({ state: "payback", question_due: false }));
+    await open(/^Your answers/);
+    const row = screen.getByRole("listitem", { name: /€80.00/ });
+    expect(row).toHaveTextContent("Payback");
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Undo payback" }));
+    await waitFor(() =>
+      expect(paybacks()).toEqual([
+        ["undo_payback", { p_account: "tr", p_ref: "c1", p_forget: false }],
+      ]),
+    );
+  });
+
+  it.each([
+    ["sold_investment", "a sale"],
+    ["own_money", "your own money"],
+    ["interest", "interest"],
+    ["dividend", "a dividend"],
+    ["reward", "a reward"],
+  ])("says when the CSV calls a payback %s, and changes nothing", async (says, words) => {
+    show(credit({ state: "payback", question_due: false, csv_says: says }));
+    await open(/^Your answers/);
+    expect(screen.getByRole("listitem", { name: /€80.00/ })).toHaveTextContent(
+      `The CSV says this was ${words}. Nothing was changed.`,
+    );
+    expect(answers()).toEqual([]);
+    expect(paybacks()).toEqual([]);
+  });
+
+  it.each(["other_income", "deposit", null])(
+    "says nothing when the CSV doesn't contradict a payback (%s)",
+    async (says) => {
+      show(credit({ state: "payback", question_due: false, csv_says: says }));
+      await open(/^Your answers/);
+      expect(screen.queryByText(/The CSV says/)).toBeNull();
+    },
+  );
+
+  it("says when a CSV corrected an answer, and puts the answer back", async () => {
+    show(
+      credit({
+        state: "csv",
+        question_due: false,
+        credit_answer: "interest",
+        csv_says: "sold_investment",
+        csv_corrected: true,
+      }),
+    );
+    await open(/^Your answers/);
+    const row = screen.getByRole("listitem", { name: /€80.00/ });
+    expect(row).toHaveTextContent("The CSV says this was a sale. You said Interest.");
+    await click("Put my answer back");
+    await waitFor(() => expect(answers()).toMatchObject([{ p_answer: "interest" }]));
+  });
+
+  it("shows no card for a payment only the CSV explained", async () => {
+    show(credit({ state: "csv", question_due: false, csv_says: "sold_investment" }));
+    await waitFor(() =>
+      expect(selects.some((s) => s.table === "v_unexplained_credits")).toBe(true),
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /Your answers|not counted yet/ })).toBeNull();
+  });
+
+  it("asks for a newer file when a payment came after the last import", async () => {
+    show(credit({ last_csv_date: "2026-04-01", after_last_csv: true }));
+    await open(/To review \(1\)/);
+    expect(screen.getByText(/Your last import ends on/)).toHaveTextContent(
+      /Your last import ends on .*Apr.* Import a newer file\./,
+    );
+  });
+
+  it("asks for no newer file when the last import already covers the payment", async () => {
+    show(credit({ last_csv_date: "2026-06-01", after_last_csv: false }));
+    await open(/To review \(1\)/);
+    expect(screen.queryByText(/Your last import ends on/)).toBeNull();
+  });
+
+  it("names the account each payment arrived in", async () => {
+    show(credit(), credit({ account_uid: "other", entry_reference: "c2", amount: 30 }));
+    await open(/To review \(2\)/);
+    const rowsShown = screen.getAllByRole("listitem");
+    expect(rowsShown.find((r) => /€80.00/.test(r.textContent!))).toHaveTextContent(
+      "Trade Republic",
+    );
+    expect(rowsShown.find((r) => /€30.00/.test(r.textContent!))).toHaveTextContent("Revolut");
+  });
+
+  it("reminds you that a sale still sits in your net worth until you import it", async () => {
+    show(credit({ state: "answered", question_due: false, credit_answer: "sold_investment" }));
+    await open(/^Your answers/);
+    expect(screen.getByRole("listitem", { name: /€80.00/ })).toHaveTextContent(
+      "Your net worth is too high until you import the CSV with this sale.",
+    );
+  });
+
+  it("offers the CSV before answering by hand, and opens on Trade Republic", async () => {
+    show(credit());
+    await open(/To review \(1\)/);
+    const importCsv = await screen.findByRole("button", { name: "Import CSV" });
+    await waitFor(() => expect(importCsv).toBeEnabled());
+    const byHand = screen.getByRole("button", { name: "Answer by hand" });
+    expect(importCsv.compareDocumentPosition(byHand)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(importCsv);
+    expect(await screen.findByRole("dialog", { name: /Trade Republic/ })).toBeInTheDocument();
+  });
+
+  it("offers no CSV for a bank whose file can't explain the payment", async () => {
+    show(credit({ account_uid: "other" }));
+    await open(/To review \(1\)/);
+    expect(screen.getByRole("button", { name: "Answer by hand" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import CSV" })).toBeNull();
+  });
+
+  it("doesn't open an import that can't tell which trades you already have", async () => {
+    failTable = "holding_trades";
+    show(credit());
+    await open(/To review \(1\)/);
+    expect(
+      await screen.findByText("Couldn't load your saved trades, so a CSV can't be imported now."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import CSV" })).toBeDisabled();
+  });
+
+  it("closes the payback form once it is saved, instead of moving to the next payment", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    const next = credit({ entry_reference: "c2", amount: 45, amount_eur: 45 });
+    show(credit(), next);
+    await open(/To review \(2\)/);
+    await click("Answer by hand");
+    await userEvent.click(screen.getByRole("checkbox", { name: /€80.00/ }));
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you €80.00/), "Anna");
+    rows["v_unexplained_credits"] = [next];
+    await click("Confirm");
+    await screen.findByRole("button", { name: /To review \(1\)/ });
+    expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
+  });
+
+  it("closes the payback form without recording anything", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    await screen.findByRole("button", { name: "Confirm" });
+    await click("Cancel");
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(paybacks()).toEqual([]);
+  });
+
+  it("asks about a waiting payment once, never again in the older groups", async () => {
+    const saved = (entry_reference: string, creditor_name: string, flow_type: string) => ({
+      account_uid: "tr",
+      entry_reference,
+      booking_date: "2026-03-02",
+      category: "Transfer",
+      creditor_name,
+      merchant_key: creditor_name.toLowerCase(),
+      currency: "EUR",
+      amount: 80,
+      credit_debit_indicator: "CRDT",
+      flow_type,
+      flow_source: "default",
+    });
+    rows["transactions"] = [
+      saved("c1", "Waiting Payment", "uncounted"),
+      saved("c9", "Older Question", "income"),
+    ];
+    show(credit());
+    await open(/To review \(2\)/);
+    expect(screen.getByText("Older Question")).toBeTruthy();
+    expect(screen.queryByText("Waiting Payment")).toBeNull();
   });
 });

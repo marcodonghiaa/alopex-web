@@ -11,6 +11,7 @@ import {
   stamp,
   type DemoDb,
   type Tx,
+  SAVINGS,
 } from "./helpers";
 import { UNCATEGORIZED_LABEL } from "@/lib/categories";
 
@@ -79,6 +80,7 @@ export function tx(
     broker_ref: null,
     broker_label: null,
     created_at: stamp(p.booking_date),
+    credit_answer: null,
     credit_debit_indicator: "DBIT",
     custom_name: null,
     currency: "EUR",
@@ -117,6 +119,11 @@ export function tx(
         .trim() ?? null,
   };
 }
+
+/** How many days ago each payment in with no name arrived, and its amount. */
+const UNNAMED_CREDITS: Record<number, number> = { 48: 150, 12: 350, 6: 120, 2: 60 };
+/** The one of them a CSV row (the event "demo-event-own") says was the user's own money. */
+export const CSV_CORRECTED = 48;
 
 export function monthlyTransactions(n: number): Array<Tx> {
   const date = iso(n);
@@ -245,6 +252,29 @@ export function dailyTransactions(n: number, todayNum: number): Array<Tx> {
         debtor_name: "Giulia",
         credit_debit_indicator: "CRDT",
         flow_type: "income",
+      }),
+    );
+  // Money that reached the broker account with no name: what "Not counted yet" asks about. The last
+  // is still too new for the question, and the first was corrected by an imported CSV.
+  const unnamed = UNNAMED_CREDITS[todayNum - n];
+  if (unnamed)
+    out.push(
+      tx({
+        entry_reference: `demo-${date}-unnamed`,
+        booking_date: date,
+        amount: unnamed,
+        account_uid: SAVINGS,
+        credit_debit_indicator: "CRDT",
+        flow_type: "uncounted",
+        flow_source: "default",
+        ...(todayNum - n === CSV_CORRECTED && {
+          flow_type: "transfer",
+          flow_source: "broker",
+          broker_ref: "event:demo-event-own",
+          credit_answer: "other_income",
+          category: "Transfer",
+          category_source: "rule",
+        }),
       }),
     );
   // Fixed rhythms guarantee a refund pair and a split bill in any window.

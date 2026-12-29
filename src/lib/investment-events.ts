@@ -32,6 +32,8 @@ export interface InvestmentEvent {
   raw_type: string;
   source: string;
   external_id: string | null;
+  /** Who a deposit came from: an account of the user's own, or someone else's. Null when unknown. */
+  sender?: "own" | "other" | null;
 }
 
 /** Events not saved yet: an event with the broker's id is saved once, whatever the file. */
@@ -48,6 +50,25 @@ export function newEvents(
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
+  });
+}
+
+/**
+ * Saved deposits this file can say more about: the sender wasn't kept, or it was someone else's
+ * account and that account is now yours. What a file doesn't know never replaces what's saved.
+ */
+export function sendersToFill(
+  incoming: Array<InvestmentEvent>,
+  saved: Array<Pick<InvestmentEvent, "source" | "external_id" | "sender"> & { id: string }>,
+): Array<{ id: string; sender: "own" | "other" }> {
+  const id = (e: Pick<InvestmentEvent, "source" | "external_id">) => `${e.source}|${e.external_id}`;
+  const known = new Map(
+    incoming.flatMap((e) => (e.external_id && e.sender ? [[id(e), e.sender] as const] : [])),
+  );
+  return saved.flatMap((e) => {
+    const sender = known.get(id(e));
+    if (!sender || sender === e.sender || e.sender === "own") return [];
+    return [{ id: e.id, sender }];
   });
 }
 

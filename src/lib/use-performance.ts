@@ -47,16 +47,20 @@ export async function fetchTrades(client: SupabaseClient<Database>): Promise<Arr
   return rows as unknown as Array<SavedTrade>;
 }
 
-export type SavedEvent = EventRow & Pick<InvestmentEvent, "source" | "external_id">;
+export type SavedEvent = EventRow &
+  Pick<InvestmentEvent, "source" | "external_id" | "sender"> & { id: string };
 
 /** Every dividend, fee, tax and transfer, paged. */
 export async function fetchEvents(client: SupabaseClient<Database>): Promise<Array<SavedEvent>> {
   const rows = await fetchAllRows("investment_events", async (from, to) => {
     const { data, error, count } = await client
       .from("investment_events")
-      .select("kind,asset_kind,key,event_date,amount_eur,tax_eur,fee_eur,source,external_id", {
-        count: "exact",
-      })
+      .select(
+        "kind,asset_kind,key,event_date,amount_eur,tax_eur,fee_eur,source,external_id,id,sender",
+        {
+          count: "exact",
+        },
+      )
       .order("id")
       .range(from, to);
     return { data: data as Array<ExportRow> | null, error, count };

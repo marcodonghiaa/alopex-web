@@ -496,6 +496,56 @@ describe("Trade Republic, income, fees, taxes and cash", () => {
       expect(stored).not.toContain(secret);
   });
 
+  // All invented: no real account.
+  const MINE = "XX00TEST0000000000000001";
+  const SOMEONE = "XX00TEST0000000000000002";
+  const deposit = {
+    category: "CASH",
+    symbol: "",
+    name: "",
+    type: "CUSTOMER_INBOUND",
+    amount: "500",
+  };
+  const senders = (ownIbans: Set<string> | undefined, ...ibans: Array<string>) =>
+    parseTradesCsv(file(...ibans.map((counterparty_iban) => ({ ...deposit, counterparty_iban }))), {
+      ...stock,
+      ownIbans,
+    }).events?.map((e) => e.sender ?? null);
+
+  it("a deposit says if it came from an account of yours, someone else's, or neither is known", () => {
+    expect(senders(new Set([MINE]), MINE, SOMEONE, "")).toEqual(["own", "other", null]);
+  });
+
+  it("spaces and small letters in an IBAN don't make your own account someone else's", () => {
+    expect(senders(new Set([MINE]), "xx00 test 0000 0000 0000 0001")).toEqual(["own"]);
+    expect(senders(new Set(["xx00 test 0000 0000 0000 0001"]), MINE)).toEqual(["own"]);
+  });
+
+  it("while your own accounts aren't known, a deposit is never called someone else's", () => {
+    expect(senders(undefined, MINE, SOMEONE)).toEqual([null, null]);
+    expect(senders(new Set(), SOMEONE)).toEqual([null]);
+  });
+
+  it("only a deposit has a sender, and the IBAN itself is never kept", () => {
+    const { events } = parseTradesCsv(
+      file(
+        { ...deposit, counterparty_iban: MINE },
+        {
+          ...deposit,
+          type: "TRANSFER_INSTANT_OUTBOUND",
+          amount: "-200",
+          counterparty_iban: SOMEONE,
+        },
+      ),
+      { ...stock, ownIbans: new Set([MINE]) },
+    );
+    expect(events?.map((e) => [e.kind, e.sender])).toEqual([
+      ["deposit", "own"],
+      ["withdrawal", undefined],
+    ]);
+    expect(JSON.stringify(events)).not.toContain("XX00TEST");
+  });
+
   it("card payments are skipped and counted; a card fee is still a fee", () => {
     const cash = { category: "CASH", symbol: "", name: "" };
     const { events, notes } = parseTradesCsv(

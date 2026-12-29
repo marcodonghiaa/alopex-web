@@ -45,7 +45,7 @@ import {
 } from "@/lib/trades-csv";
 import type { CsvResult } from "@/lib/brokers";
 import { readCsvFile } from "@/lib/import/parse-csv";
-import { newEvents } from "@/lib/investment-events";
+import { newEvents, sendersToFill } from "@/lib/investment-events";
 import { fetchEvents } from "@/lib/use-performance";
 import { formatIncome, incomeAndCosts, incomeRows } from "@/components/holdings/investment-income";
 
@@ -132,6 +132,20 @@ async function deleteIds(table: "holding_trades" | "investment_events", ids: Arr
   }
 }
 
+/** Writes who sent deposits saved by an earlier import. */
+async function saveSenders(fixes: ReturnType<typeof sendersToFill>) {
+  for (const sender of ["own", "other"] as const) {
+    const ids = fixes.filter((f) => f.sender === sender).map((f) => f.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error } = await supabase
+        .from("investment_events")
+        .update({ sender })
+        .in("id", ids.slice(i, i + 100));
+      if (error) throw error;
+    }
+  }
+}
+
 async function undoImport(undo: ImportUndo) {
   await deleteIds("holding_trades", undo.trades);
   await deleteIds("investment_events", undo.events);
@@ -158,11 +172,14 @@ export function ImportTrades({
   kind,
   saved,
   asRow = false,
+  startAt,
 }: {
   kind: "stock" | "crypto";
   saved: Array<Trade>;
   /** A full-width list row (in the phone Add sheet) instead of a text link. */
   asRow?: boolean;
+  /** A broker's id: a button that opens straight on that broker's file, not on the list of brokers. */
+  startAt?: string;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -205,16 +222,28 @@ export function ImportTrades({
     () => (holdingSource && keys.data ? walletHoldings(keys.data.bySource, holdingSource) : null),
     [holdingSource, keys.data],
   );
+  // Your own accounts' IBANs, to tell your own money from someone else's in a broker's deposits.
+  // Compared here in the browser: only the result is saved, never the IBAN.
+  const ownIbans = useQuery({
+    queryKey: ["own-ibans"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("accounts").select("iban");
+      if (error) throw error;
+      return new Set((data ?? []).flatMap((a) => (a.iban ? [a.iban] : [])));
+    },
+    enabled: open,
+  });
   const ctx = useMemo(
     () =>
       keys.data
         ? {
+            ownIbans: ownIbans.data,
             kind,
             knownKeys: new Set(wallet ? wallet.keys() : keys.data.shares.keys()),
             today: localToday(),
           }
         : null,
-    [keys.data, kind, wallet],
+    [keys.data, kind, wallet, ownIbans.data],
   );
   // Prices in dollars (a Ledger file): load that currency's daily rates, then read it again.
   const firstPass = useMemo(
@@ -255,6 +284,12 @@ export function ImportTrades({
   });
   const freshEvents = useMemo(
     () => (parsed?.events && savedEvents.data ? newEvents(parsed.events, savedEvents.data) : []),
+    [parsed, savedEvents.data],
+  );
+  // Deposits saved before the sender was kept: this file says who sent them.
+  const senders = useMemo(
+    () =>
+      parsed?.events && savedEvents.data ? sendersToFill(parsed.events, savedEvents.data) : [],
     [parsed, savedEvents.data],
   );
   // With the new trades' fees and taxes, the same sum as the Income and costs section.
@@ -371,12 +406,14 @@ export function ImportTrades({
       const done = async (events: number) => ({
         trades: trades.length,
         events,
+        senders: senders.length,
         counts: updates.length,
         added: added.length,
         missedNames,
         undo,
         matches,
-        match: matches && trades.length + events > 0 ? await matchBrokerRows() : null,
+        match:
+          matches && trades.length + events + senders.length > 0 ? await matchBrokerRows() : null,
       });
       // One insert is one statement: all the rows land, or none do.
       if (trades.length > 0) {
@@ -427,13 +464,27 @@ export function ImportTrades({
           );
         if (error) throw error;
         undo.events = (savedRows ?? []).map((r) => r.id);
-        return done(undo.events.length);
       }
-      return done(0);
+      // Rows from an earlier import: Undo must not delete them, so they stay out of `undo`.
+      try {
+        await saveSenders(senders);
+      } catch (e) {
+        // Everything else is saved by now: say so, as above.
+        const saved = [
+          trades.length > 0 && plural(trades.length, "trade"),
+          undo.counts.length > 0 && plural(undo.counts.length, "share count"),
+          undo.events.length > 0 && plural(undo.events.length, "income and cash row"),
+        ].filter(Boolean);
+        if (saved.length === 0) throw e;
+        throw new Error(
+          `${saved.join(", ")} saved, but who sent your earlier deposits wasn't (${(e as Error).message}). Import the file again to save it.`,
+        );
+      }
+      return done(undo.events.length);
     },
     // Counts come from the save itself: the dialog may have been cleared while it ran.
     // Worded as the sibling CSV import's "Imported 3 rows".
-    onSuccess: ({ trades, events, counts, added, missedNames, undo, matches, match }) => {
+    onSuccess: ({ trades, events, senders, counts, added, missedNames, undo, matches, match }) => {
       const imported = [
         trades > 0 && plural(trades, "trade"),
         events > 0 && plural(events, "income and cash row"),
@@ -453,7 +504,9 @@ export function ImportTrades({
             ? `Imported ${imported}`
             : changed
               ? changed[0]!.toUpperCase() + changed.slice(1)
-              : "Nothing new imported",
+              : senders > 0
+                ? `Updated ${plural(senders, "deposit")}`
+                : "Nothing new imported",
         imported || changed
           ? {
               description: matchSummary(match),
@@ -475,7 +528,9 @@ export function ImportTrades({
                     .finally(refresh),
               },
             }
-          : undefined,
+          : senders > 0
+            ? { description: matchSummary(match) }
+            : undefined,
       );
       if (match?.matched) bankRowsChanged();
       // One line for all of them, however many.
@@ -594,14 +649,19 @@ export function ImportTrades({
   const skippedTrades = parsed ? parsed.trades.length - fresh.length : 0;
   const skippedEvents =
     parsed?.events && savedEvents.data ? parsed.events.length - freshEvents.length : 0;
+  // Saved before your accounts are known, a deposit would lose who sent it.
+  const deposits = parsed?.events?.some((e) => e.kind === "deposit") ?? false;
+  const accountsPending = deposits && ownIbans.isPending;
   // A read file with nothing to save: no check mark, no Save, and a line saying why.
   const nothing =
     ok &&
     (parsed.events == null || savedEvents.data != null) &&
+    !accountsPending &&
     fresh.length === 0 &&
     freshEvents.length === 0 &&
     updates.length === 0 &&
-    toAdd.length === 0;
+    toAdd.length === 0 &&
+    senders.length === 0;
   // Without the holdings or the rates the file can't be read: no spinner next to the error.
   const stuck = !parsed && (keys.isError || (rates.isError && !retrying));
   const title =
@@ -626,9 +686,14 @@ export function ImportTrades({
         if (!next && (saving.current || save.isPending)) return;
         setOpen(next);
         if (!next) reset();
+        else if (startAt) setFrom(startAt);
       }}
     >
-      {asRow ? (
+      {startAt ? (
+        <DialogTrigger asChild>
+          <Button>Import CSV</Button>
+        </DialogTrigger>
+      ) : asRow ? (
         <DialogTrigger className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[0.9375rem] text-foreground transition-colors hover:bg-accent">
           <FileUp aria-hidden className="size-[1.125rem] text-muted-foreground" />
           <span className="flex-1">Import trades from CSV</span>
@@ -867,6 +932,12 @@ export function ImportTrades({
             </Button>
           </div>
         )}
+        {deposits && ownIbans.isError && !ownIbans.data && (
+          <p className="text-sm text-muted-foreground">
+            Couldn't load your accounts, so this import won't say who sent your deposits. Import the
+            file again later to add it.
+          </p>
+        )}
         {savedEvents.isError && (
           <p role="alert" className="text-sm text-negative">
             Couldn't load your saved dividends and fees: {savedEvents.error.message}
@@ -947,6 +1018,11 @@ export function ImportTrades({
                   ]
                     .filter(Boolean)
                     .join(" · ")}
+                </p>
+              )}
+              {senders.length > 0 && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Adds who sent {plural(senders.length, "deposit")} you imported before
                 </p>
               )}
               {toAdd.length > 0 && (
@@ -1129,8 +1205,10 @@ export function ImportTrades({
                 (fresh.length === 0 &&
                   updates.length === 0 &&
                   freshEvents.length === 0 &&
-                  toAdd.length === 0) ||
+                  toAdd.length === 0 &&
+                  senders.length === 0) ||
                 (parsed.events != null && !savedEvents.data) ||
+                accountsPending ||
                 save.isPending
               }
               onClick={() => {
@@ -1152,7 +1230,9 @@ export function ImportTrades({
                   ? kind === "crypto"
                     ? "Save holdings"
                     : "Save share counts"
-                  : "Save trades"}
+                  : senders.length > 0
+                    ? `Update ${plural(senders.length, "deposit")}`
+                    : "Save trades"}
             </Button>
           </div>
         )}

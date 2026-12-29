@@ -481,6 +481,7 @@ export type Database = {
           orig_amount: number | null;
           orig_currency: string | null;
           raw_type: string;
+          sender: string | null;
           shares: number | null;
           source: string | null;
           tax_eur: number;
@@ -502,6 +503,7 @@ export type Database = {
           orig_amount?: number | null;
           orig_currency?: string | null;
           raw_type: string;
+          sender?: string | null;
           shares?: number | null;
           source?: string | null;
           tax_eur?: number;
@@ -523,6 +525,7 @@ export type Database = {
           orig_amount?: number | null;
           orig_currency?: string | null;
           raw_type?: string;
+          sender?: string | null;
           shares?: number | null;
           source?: string | null;
           tax_eur?: number;
@@ -1039,6 +1042,7 @@ export type Database = {
           broker_ref: string | null;
           broker_label: string | null;
           created_at: string | null;
+          credit_answer: string | null;
           credit_debit_indicator: string | null;
           creditor_name: string | null;
           merchant_key: string | null;
@@ -1081,6 +1085,7 @@ export type Database = {
           broker_ref?: string | null;
           broker_label?: string | null;
           created_at?: string | null;
+          credit_answer?: string | null;
           credit_debit_indicator?: string | null;
           creditor_name?: string | null;
           merchant_key?: string | null;
@@ -1123,6 +1128,7 @@ export type Database = {
           broker_ref?: string | null;
           broker_label?: string | null;
           created_at?: string | null;
+          credit_answer?: string | null;
           credit_debit_indicator?: string | null;
           creditor_name?: string | null;
           merchant_key?: string | null;
@@ -1393,8 +1399,33 @@ export type Database = {
           },
         ];
       };
+      v_unexplained_credits: {
+        Row: {
+          account_uid: string | null;
+          after_last_csv: boolean | null;
+          amount: number | null;
+          amount_eur: number | null;
+          booking_date: string | null;
+          credit_answer: string | null;
+          csv_corrected: boolean | null;
+          csv_says: string | null;
+          currency: string | null;
+          entry_reference: string | null;
+          income_kind: string | null;
+          last_csv_date: string | null;
+          pending: boolean | null;
+          question_due: boolean | null;
+          state: string | null;
+          user_id: string | null;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
+      answer_credits: {
+        Args: { p_rows: Json; p_answer: string | null };
+        Returns: number;
+      };
       match_broker_rows: {
         Args: { p_user?: string };
         Returns: { matched: number; cleared: number; unmatched: number };

@@ -179,6 +179,8 @@ export interface TransactionsSearch {
   month?: string;
   /** entry_reference of a row to scroll to and flash. */
   highlight?: string;
+  /** Opens the "To review" card. */
+  review?: true;
 }
 
 // From 1970: `new Date` would read a year 0-99 as 1900-1999.
@@ -193,6 +195,7 @@ export function parseTransactionsSearch(raw: Record<string, unknown>): Transacti
   if (typeof month === "string" && MONTH_PARAM.test(month)) out.month = month;
   const highlight = raw["highlight"];
   if (typeof highlight === "string" && highlight.trim()) out.highlight = highlight;
+  if (raw["review"] === true) out.review = true;
   return out;
 }
 
@@ -388,6 +391,8 @@ export const TRANSACTION_QUERIES = [
   "spend-by-category",
   "category-transactions",
   "transfer-review",
+  // Money in that the bank didn't explain.
+  "unexplained-credits",
   "cash-flow",
   // The month In/Out header on the Transactions page.
   "income-vs-expenses",

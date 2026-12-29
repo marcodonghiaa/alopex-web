@@ -2,6 +2,8 @@ import { addDays, formatISODate } from "@/lib/date";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { DEMO_USER_ID, PERIOD_DAYS, generateDemoData, type DemoDb } from "./generate";
+import { CREDIT_ANSWERS, answeredCredit, canAnswer, flowAfterUndo, handEdit } from "./credits";
+import type { Tx } from "./helpers";
 import { demoHoldingPerformance } from "./performance";
 import { deriveViews } from "./views";
 import { onDemoExit } from "./mode";
@@ -32,6 +34,9 @@ const FEEDS_VIEWS = new Set([
   "portfolio_snapshots",
   "crypto_holdings",
   "crypto_snapshots",
+  "holding_trades",
+  "investment_events",
+  "accounts",
 ]);
 
 // What add-holding finds in the demo: a few well-known names, priced at fixed demo prices.
@@ -192,7 +197,7 @@ const paybackEligible = (t: Row): boolean =>
   t["credit_debit_indicator"] === "CRDT" &&
   !t["deleted_at"] &&
   Number(t["amount"]) > 0 &&
-  String(t["flow_type"] ?? "income") === "income" &&
+  ["income", "uncounted"].includes(String(t["flow_type"] ?? "income")) &&
   t["import_batch_id"] == null &&
   t["personal_amount"] == null &&
   t["refund_of"] == null &&
@@ -884,8 +889,7 @@ class Store {
     const dismissed = credit["payback_contact"] === "";
     const deletedLink = credit["dismissed_link_contact"] ?? null;
     if (!dismissed) {
-      credit["flow_type"] = null;
-      credit["flow_source"] = null;
+      Object.assign(credit, flowAfterUndo(credit as unknown as Tx));
     }
     credit["payback_contact"] = null;
     credit["dismissed_link_contact"] = null;
@@ -907,6 +911,25 @@ class Store {
       this.db["payer_links"] = links.filter((l) => l["payer_key"] !== key);
     this.refresh();
     return { data: { reopened }, error: null };
+  }
+  /** Mirror of answer_credits: one answer for several payments, all or nothing. */
+  answerCredits(args: Record<string, unknown>) {
+    const refuse = (message: string) => ({ data: null, error: { message, code: "P0001" } });
+    const answer = args["p_answer"] as string | null;
+    if (answer !== null && !CREDIT_ANSWERS.includes(answer)) return refuse("Unknown answer");
+    const asked = (args["p_rows"] ?? []) as Array<Row>;
+    if (asked.length < 1 || asked.length > 500) return refuse("Pick between 1 and 500 payments");
+    const id = (r: { account_uid?: unknown; entry_reference?: unknown }) =>
+      JSON.stringify([r.account_uid, r.entry_reference]);
+    const wanted = new Set(asked.map(id));
+    const credits = (this.db["transactions"] as unknown as Array<Tx>).filter(
+      (t) => wanted.has(id(t)) && t.credit_debit_indicator === "CRDT" && !t.deleted_at,
+    );
+    if (credits.length !== wanted.size) return refuse("Payment not found");
+    if (!credits.every(canAnswer)) return refuse("This payment is not waiting for an answer");
+    credits.forEach((t) => Object.assign(t, answeredCredit(t, answer)));
+    this.refresh();
+    return { data: credits.length, error: null };
   }
   refresh(): void {
     Object.assign(this.db, deriveViews(this.db as unknown as DemoDb));
@@ -1090,7 +1113,16 @@ class Query implements PromiseLike<Result> {
         const row = this.upsertRow(rows, p);
         return row ? [row] : [];
       });
-    if (this.mode === "update") matches.forEach((r) => Object.assign(r, this.patch));
+    const payments = this.mode === "update" && this.table === "transactions";
+    if (payments && this.patch["flow_type"] === "uncounted")
+      return {
+        data: null,
+        error: { message: "Only Alopex marks a payment as not counted yet" },
+      };
+    if (this.mode === "update")
+      matches.forEach((r) =>
+        Object.assign(r, this.patch, payments && handEdit(r as unknown as Tx, this.patch)),
+      );
     if (this.mode === "delete")
       this.store.db[this.table] = rows.filter((r) => !matches.includes(r));
     if (this.mode !== "select" && FEEDS_VIEWS.has(this.table)) this.store.refresh();
@@ -1289,84 +1321,86 @@ export function createFakeClient(now: Date = new Date()): SupabaseClient<Databas
               ? store.recordPayback(args)
               : fn === "undo_payback"
                 ? store.undoPayback(args)
-                : fn === "holding_performance_days"
-                  ? {
-                      data: Object.fromEntries(
-                        ((args["p_days"] as Array<string> | undefined) ?? []).map((day) => [
-                          day,
-                          demoHoldingPerformance(store.db, day),
-                        ]),
-                      ),
-                      error: null,
-                    }
-                  : fn === "holding_performance"
+                : fn === "answer_credits"
+                  ? store.answerCredits(args)
+                  : fn === "holding_performance_days"
                     ? {
-                        data: demoHoldingPerformance(
-                          store.db,
-                          args["p_from"] as string | undefined,
+                        data: Object.fromEntries(
+                          ((args["p_days"] as Array<string> | undefined) ?? []).map((day) => [
+                            day,
+                            demoHoldingPerformance(store.db, day),
+                          ]),
                         ),
                         error: null,
                       }
-                    : fn === "rename_merchant"
+                    : fn === "holding_performance"
                       ? {
-                          data: store.renameMerchant(
-                            args["p_entry_reference"] as string,
-                            args["p_account_uid"],
-                            (args["p_name"] as string | null) ?? null,
-                            args["p_only_this"] === true,
+                          data: demoHoldingPerformance(
+                            store.db,
+                            args["p_from"] as string | undefined,
                           ),
                           error: null,
                         }
-                      : fn === "resolve_transfer_pair"
-                        ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
-                        : fn === "stream_action"
-                          ? store.streamAction(
-                              args["p_stream"],
-                              args["p_action"],
-                              args["p_args"] as Row,
-                            )
-                          : fn === "add_manual_transaction"
-                            ? store.addManualTransaction(args)
-                            : fn === "set_account_type"
-                              ? store.setAccountType(args["p_account"], args["p_type"] ?? null)
-                              : fn === "add_manual_debt"
-                                ? store.addManualDebt(args)
-                                : fn === "set_manual_balance"
-                                  ? store.setManualBalance(args["p_account"], args["p_amount"])
-                                  : fn === "delete_manual_debt"
-                                    ? store.deleteManualDebt(args["p_account"])
-                                    : fn === "set_holding_quantity"
-                                      ? {
-                                          data: store.setHoldingQuantity(
-                                            args["p_kind"],
-                                            args["p_key"],
-                                            args["p_quantity"],
-                                            args["p_source"],
-                                          ),
-                                          error: null,
-                                        }
-                                      : fn === "delete_holding"
+                      : fn === "rename_merchant"
+                        ? {
+                            data: store.renameMerchant(
+                              args["p_entry_reference"] as string,
+                              args["p_account_uid"],
+                              (args["p_name"] as string | null) ?? null,
+                              args["p_only_this"] === true,
+                            ),
+                            error: null,
+                          }
+                        : fn === "resolve_transfer_pair"
+                          ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
+                          : fn === "stream_action"
+                            ? store.streamAction(
+                                args["p_stream"],
+                                args["p_action"],
+                                args["p_args"] as Row,
+                              )
+                            : fn === "add_manual_transaction"
+                              ? store.addManualTransaction(args)
+                              : fn === "set_account_type"
+                                ? store.setAccountType(args["p_account"], args["p_type"] ?? null)
+                                : fn === "add_manual_debt"
+                                  ? store.addManualDebt(args)
+                                  : fn === "set_manual_balance"
+                                    ? store.setManualBalance(args["p_account"], args["p_amount"])
+                                    : fn === "delete_manual_debt"
+                                      ? store.deleteManualDebt(args["p_account"])
+                                      : fn === "set_holding_quantity"
                                         ? {
-                                            data: store.deleteHolding(
+                                            data: store.setHoldingQuantity(
                                               args["p_kind"],
                                               args["p_key"],
+                                              args["p_quantity"],
                                               args["p_source"],
                                             ),
                                             error: null,
                                           }
-                                        : fn === "my_transaction_tags"
+                                        : fn === "delete_holding"
                                           ? {
-                                              data: demoTagCounts(store.db["transactions"] ?? []),
+                                              data: store.deleteHolding(
+                                                args["p_kind"],
+                                                args["p_key"],
+                                                args["p_source"],
+                                              ),
                                               error: null,
                                             }
-                                          : fn === "get_splitwise_connection"
+                                          : fn === "my_transaction_tags"
                                             ? {
-                                                data: [demoSplitwiseConnection(now)],
+                                                data: demoTagCounts(store.db["transactions"] ?? []),
                                                 error: null,
                                               }
-                                            : fn === "settle_splits"
-                                              ? store.settleSplits(args)
-                                              : { data: null, error: DISABLED },
+                                            : fn === "get_splitwise_connection"
+                                              ? {
+                                                  data: [demoSplitwiseConnection(now)],
+                                                  error: null,
+                                                }
+                                              : fn === "settle_splits"
+                                                ? store.settleSplits(args)
+                                                : { data: null, error: DISABLED },
     functions: {
       invoke: async (name: string, opts?: { body?: Record<string, unknown> }) =>
         name === "add-holding"
