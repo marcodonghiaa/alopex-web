@@ -640,6 +640,8 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     net_worth_reconstructed,
     splitwise_balances,
     payer_links: [],
+    payment_shares: [],
+    payback_uses: [],
     // A rename the demo user made, so the export carries one.
     merchant_aliases: [
       {

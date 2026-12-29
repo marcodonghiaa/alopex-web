@@ -24,6 +24,8 @@ export const EXPORT_TABLES = [
   { name: "user_categories", order: ["name"] },
   { name: "merchant_aliases", order: ["source_name", "amount"] },
   { name: "transfer_pairs", order: ["id"] },
+  { name: "payment_shares", order: ["account_uid", "entry_reference", "person_key"] },
+  { name: "payback_uses", order: ["id"] },
 ] as const;
 
 export type ExportTableName = (typeof EXPORT_TABLES)[number]["name"];
