@@ -33,7 +33,7 @@ async function settleRpc(args: (typeof settles)[number]) {
 }
 
 const toastSuccess = vi.hoisted(() => vi.fn());
-vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn() } }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {

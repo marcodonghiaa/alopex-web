@@ -92,10 +92,12 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
+const toastDismiss = vi.fn();
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), {
     success: (...a: unknown[]) => toastSuccess(...a),
     error: (...a: unknown[]) => toastError(...a),
+    dismiss: (...a: unknown[]) => toastDismiss(...a),
   }),
 }));
 
@@ -134,6 +136,7 @@ const renderPage = (client = new QueryClient({ defaultOptions: { queries: { retr
 
 afterEach(() => {
   toastSuccess.mockReset();
+  toastDismiss.mockReset();
   navigate.mockReset();
   for (const k of Object.keys(rows)) delete rows[k];
 });
@@ -1706,7 +1709,8 @@ describe("Money not counted yet on Activity", () => {
     );
     expect(toastSuccess).toHaveBeenCalledWith(
       "Marked as Ben paying you back. Record it in Splitwise too.",
-      expect.anything(),
+      // The name "Undo payback" in the list uses to take this message away.
+      expect.objectContaining({ id: "payback:tr|c1" }),
     );
   });
 
@@ -1815,6 +1819,36 @@ describe("Money not counted yet on Activity", () => {
     await waitFor(() => expect(answers()).toHaveLength(2));
     expect(answers()[1]).toMatchObject({ p_answer: "own_money" });
     expect(paybacks()).toHaveLength(2);
+  });
+
+  it("undoes a payback once, however often the button is pressed before the list reloads", async () => {
+    show(credit({ state: "payback", question_due: false }));
+    await open(/^Your answers/);
+    // The list reloads with the row still in it, as a slow reload leaves it on screen.
+    await click("Undo payback");
+    await waitFor(() => expect(paybacks()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 50));
+    await click("Undo payback");
+    expect(paybacks()).toHaveLength(1);
+  });
+
+  it("takes the message's Undo away once the payback is undone in the list", async () => {
+    show(credit({ state: "payback", question_due: false }));
+    await open(/^Your answers/);
+    await click("Undo payback");
+    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith("payback:tr|c1"));
+  });
+
+  it("keeps the message's Undo when the payback couldn't be undone", async () => {
+    show(credit({ state: "payback", question_due: false }));
+    await open(/^Your answers/);
+    failRpc.add("undo_payback");
+    await click("Undo payback");
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastDismiss).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole("button", { name: "Undo payback" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 
   it("shows a recorded payback, and undoes it", async () => {

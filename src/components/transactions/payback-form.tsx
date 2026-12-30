@@ -7,7 +7,7 @@ import { paybackMessage } from "@/lib/payback";
 import { money } from "@/lib/splits";
 import type { TxKey } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
-import { useRecordPaybackMutation, useUndoPaybackMutation } from "./mutations";
+import { paybackToastId, useRecordPaybackMutation, useUndoPaybackMutation } from "./mutations";
 
 /** Asks who paid you back, among the people who owe you, and records it for one payment. */
 export function PaybackForm({
@@ -64,6 +64,7 @@ export function PaybackForm({
             toast.success(
               paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
               {
+                id: paybackToastId(payment),
                 duration: 10_000,
                 action: {
                   label: "Undo",

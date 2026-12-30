@@ -303,7 +303,8 @@ function PaybackCredit({ credit, bankFor }: PaymentProps) {
         </div>
         <Button
           variant="secondary"
-          disabled={undo.isPending}
+          // Off after a success too: the row stays until the list reloads, with nothing left to undo.
+          disabled={undo.isPending || undo.isSuccess}
           onClick={() => undo.mutate({ payment: credit, forget: false })}
         >
           Undo payback

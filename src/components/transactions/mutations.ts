@@ -658,6 +658,9 @@ export function useRecordPaybackMutation(queryClient: QueryClient) {
   });
 }
 
+/** Names the "marked as paid back" message, so undoing from the list can take it away. */
+export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
+
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
   type Vars = { payment: TxKey; forget: boolean; transferAnswer?: string | undefined };
@@ -674,6 +677,8 @@ export function useUndoPaybackMutation(queryClient: QueryClient) {
       // Recording it cleared this answer, so the database has none to go back to.
       if (transferAnswer) await saveCreditAnswer([payment], transferAnswer);
     },
+    // The message still on screen would offer an Undo that can only fail.
+    onSuccess: (_data, { payment }) => toast.dismiss(paybackToastId(payment)),
     onError: (error) => saveFailed("Couldn't undo", error),
     onSettled: () => refetchPayback(queryClient),
   });
