@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setLocaleOverride } from "./locale";
-import { newTrades, parseTradesCsv, shareUpdates, summarizeImport } from "./trades-csv";
+import {
+  newTrades,
+  parseTradesCsv,
+  shareUpdates,
+  summarizeImport,
+  tradesToFill,
+} from "./trades-csv";
 import { MAX_CHARS } from "./import/parse-csv";
 
 const opts = { kind: "stock" as const, knownKeys: new Set(["IE00B4L5Y983"]), today: "2026-10-31" };
@@ -350,6 +356,55 @@ describe("newTrades", () => {
     const withId = { ...trade, source: "trade_republic", external_id: "a" };
     const twin = { ...trade, source: "trade_republic", external_id: "b" };
     expect(newTrades([withId, twin], [legacy])).toEqual([twin]);
+  });
+});
+
+describe("tradesToFill", () => {
+  const old = {
+    id: "t1",
+    kind: "stock",
+    key: "K",
+    side: "sell",
+    trade_date: "2026-01-15",
+    shares: 1.5,
+    price_eur: 90,
+    fee_eur: 1,
+    tax_eur: 0,
+    source: null,
+    external_id: null,
+  };
+  const { id: _id, ...same } = old;
+  const file = { ...same, source: "trade_republic", external_id: "a", tax_eur: 3.5 };
+
+  it("completes a trade saved before ids were kept: broker, id and the missing tax", () => {
+    expect(tradesToFill([file], [old])).toEqual([
+      { id: "t1", patch: { source: "trade_republic", external_id: "a", tax_eur: 3.5 } },
+    ]);
+  });
+
+  it("keeps a tax you saved, and adds none when the file has none", () => {
+    const patch = { source: "trade_republic", external_id: "a" };
+    expect(tradesToFill([file], [{ ...old, tax_eur: 2 }])).toEqual([{ id: "t1", patch }]);
+    expect(tradesToFill([{ ...file, tax_eur: 0 }], [old])).toEqual([{ id: "t1", patch }]);
+  });
+
+  it("gives two identical old trades one id each", () => {
+    const fills = tradesToFill([file, { ...file, external_id: "b" }], [old, { ...old, id: "t2" }]);
+    expect(fills.map((f) => [f.id, f.patch.external_id])).toEqual([
+      ["t1", "a"],
+      ["t2", "b"],
+    ]);
+  });
+
+  it("has nothing to add to a completed trade, a new one, or a file without ids", () => {
+    const done = { ...old, source: "trade_republic", external_id: "a" };
+    expect(tradesToFill([file], [done])).toEqual([]);
+    expect(tradesToFill([{ ...file, shares: 9 }], [old])).toEqual([]);
+    expect(tradesToFill([same], [old])).toEqual([]);
+  });
+
+  it("leaves another broker's trade alone", () => {
+    expect(tradesToFill([file], [{ ...old, source: "degiro" }])).toEqual([]);
   });
 });
 
