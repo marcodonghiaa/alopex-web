@@ -1,5 +1,5 @@
 import { dateLocale } from "@/lib/locale";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { ArrowDownLeft } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   monthSearch,
   startOfMonth,
 } from "@/lib/transactions";
+import { unexplainedCreditsQuery, waitingTotals } from "@/lib/unexplained-credits";
 import { useMonthNet } from "@/lib/income-expenses";
 import { TONE_TEXT, toneOf } from "@/lib/tone";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -168,6 +169,30 @@ function IncomeList({ rows, mark }: { rows: Array<IncomeRow>; mark?: MarkProps }
   );
 }
 
+/** Money in that no one has explained yet, from every month: it is not in Received above. */
+function NotCountedYet() {
+  const credits = useQuery(unexplainedCreditsQuery);
+  if (credits.isError)
+    return (
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        Couldn't check for money not counted yet.
+      </p>
+    );
+  const totals = waitingTotals(credits.data ?? []);
+  if (totals.length === 0) return null;
+  return (
+    <p className="mt-1.5 text-sm">
+      <Link
+        to="/transactions"
+        search={{ review: true }}
+        className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+      >
+        {totals.map((t) => formatMoney(t.amount, t.currency)).join(" + ")} not counted yet
+      </Link>
+    </p>
+  );
+}
+
 function IncomePage() {
   const search = Route.useSearch();
   const [month, setMonth] = useState<Date>(() => monthFromParam(search.month));
@@ -252,6 +277,7 @@ function IncomePage() {
             </span>
           </p>
         )}
+        <NotCountedYet />
         <p className="mt-1 text-xs text-muted-foreground">
           Excludes transfers. Regular: {REGULAR_RULE}.
         </p>

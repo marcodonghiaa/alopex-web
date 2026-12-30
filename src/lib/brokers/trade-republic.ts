@@ -1,6 +1,7 @@
 import type { EventKind, InvestmentEvent } from "@/lib/investment-events";
 import type { Trade } from "@/lib/trades";
 import { cutChars } from "@/lib/transactions";
+import { plainIban } from "@/lib/iban";
 import { parseDate, splitLine, unheldKeys } from "./csv";
 import type { BrokerParser } from "./types";
 
@@ -75,7 +76,7 @@ export const tradeRepublic: BrokerParser = {
   ],
   verifiedAt: "2026-11-17",
   detect: (header) => COLUMNS.every((c) => header.includes(c)),
-  parse(lines, separator, header, { kind, knownKeys, today }) {
+  parse(lines, separator, header, { kind, knownKeys, today, ownIbans }) {
     const trades: Array<Trade> = [];
     const events: Array<InvestmentEvent> = [];
     const errors: Array<string> = [];
@@ -86,6 +87,7 @@ export const tradeRepublic: BrokerParser = {
     let unknown = 0;
     let movedIn = 0;
     let reverse = 0;
+    const own = new Set([...(ownIbans ?? [])].map(plainIban));
 
     lines.slice(1).forEach((line, i) => {
       const cells = splitLine(line, separator);
@@ -219,8 +221,18 @@ export const tradeRepublic: BrokerParser = {
       events.push(
         taxRow || eventKind === "fee"
           ? { ...event(eventKind), tax_eur: 0, fee_eur: 0 }
-          : event(eventKind),
+          : eventKind === "deposit"
+            ? { ...event(eventKind), sender: sender() }
+            : event(eventKind),
       );
+
+      // Only the answer is kept, never the IBAN. With none of the user's own IBANs to compare to,
+      // nobody can say it came from someone else.
+      function sender(): "own" | "other" | null {
+        const from = plainIban(get("counterparty_iban"));
+        if (!from || own.size === 0) return null;
+        return own.has(from) ? "own" : "other";
+      }
 
       function event(k: EventKind): InvestmentEvent {
         const orig = get("original_amount").trim();

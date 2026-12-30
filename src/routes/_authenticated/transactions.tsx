@@ -61,6 +61,8 @@ import {
 import { BulkCategoryPicker } from "@/components/transactions/pickers";
 import { TransfersSection } from "@/components/transactions/transfers-section";
 import { ReviewSection } from "@/components/transactions/review-section";
+import { UncountedCredits } from "@/components/transactions/uncounted-credits";
+import { isDue, isAnswered, isWaiting, unexplainedCreditsQuery } from "@/lib/unexplained-credits";
 import {
   fetchReviewRows,
   pairIdByTx,
@@ -128,7 +130,12 @@ export const Route = createFileRoute("/_authenticated/transactions")({
 // params, does too.
 function TransactionsRoute() {
   const search = useSearch({ from: "/_authenticated/transactions" });
-  return <TransactionsPage key={`${search.category ?? ""}|${search.month ?? ""}`} {...search} />;
+  return (
+    <TransactionsPage
+      key={`${search.category ?? ""}|${search.month ?? ""}|${search.review ?? ""}`}
+      {...search}
+    />
+  );
 }
 
 // What the list shows: one month, or a search through every month.
@@ -227,7 +234,11 @@ async function fetchAccounts(): Promise<Record<string, AccountRow>> {
   return map;
 }
 
-function TransactionsPage({ category: initialCategory, month: initialMonth }: TransactionsSearch) {
+function TransactionsPage({
+  category: initialCategory,
+  month: initialMonth,
+  review: openReview,
+}: TransactionsSearch) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>(initialCategory ?? "all");
   const [bank, setBank] = useState<string>("all");
@@ -396,6 +407,8 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
   });
   const review = useMemo(() => reviewGroups(reviewQuery.data ?? []), [reviewQuery.data]);
   const decideGroup = useReviewGroupMutation(queryClient);
+  const creditsQuery = useQuery(unexplainedCreditsQuery);
+  const credits = creditsQuery.data ?? [];
 
   const contactsQuery = useQuery({
     queryKey: ["split-contacts"],
@@ -424,7 +437,9 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
   const stale = txQuery.isPlaceholderData || sharesQuery.isPlaceholderData;
   const txLoading = txQuery.isPending || stale;
 
-  const extraError = [sharesQuery, accountsQuery, transfersQuery].find((q) => q.isError)?.error;
+  const extraError = [sharesQuery, accountsQuery, transfersQuery, creditsQuery].find(
+    (q) => q.isError,
+  )?.error;
 
   const transactions = useMemo(
     () => mergeShares(nameRefunds(txQuery.data ?? []), sharesQuery.data ?? []),
@@ -825,9 +840,19 @@ function TransactionsPage({ category: initialCategory, month: initialMonth }: Tr
       {extraError && <Alert className="mb-6">List may be incomplete: {extraError.message}</Alert>}
 
       <ReviewSection
+        startOpen={openReview}
         groups={review}
         savingKey={decideGroup.isPending ? decideGroup.variables.group.key : undefined}
         onDecide={(group, choice) => decideGroup.mutate({ group, choice })}
+        credits={
+          credits.some((c) => isWaiting(c) || isAnswered(c))
+            ? {
+                due: credits.filter(isDue).length,
+                title: credits.some(isWaiting) ? "Money not counted yet" : "Your answers",
+                content: <UncountedCredits credits={credits} bankFor={bankFor} />,
+              }
+            : undefined
+        }
       />
 
       {query ? (

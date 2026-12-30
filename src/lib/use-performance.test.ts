@@ -117,6 +117,8 @@ describe("fetchTrades and fetchEvents columns", () => {
       "fee_eur",
       "source",
       "external_id",
+      "id",
+      "sender",
     ]);
   });
 });

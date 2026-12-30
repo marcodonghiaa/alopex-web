@@ -22,6 +22,11 @@ export interface ParseContext {
   kind: "stock" | "crypto";
   knownKeys: Set<string>;
   today: string;
+  /**
+   * The IBANs of the user's own bank accounts, to tell if a deposit came from one of them. Left out
+   * while they aren't known: then no deposit is said to come from anyone.
+   */
+  ownIbans?: ReadonlySet<string> | undefined;
   /** Euro per one unit of a currency on a day (or the last day before it), null when unknown. */
   rateToEur?: (currency: string, date: string) => number | null;
 }

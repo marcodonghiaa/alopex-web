@@ -520,6 +520,26 @@ export function useResolvePairMutation(queryClient: QueryClient) {
   });
 }
 
+async function saveCreditAnswer(payments: Array<TxKey>, answer: string | null) {
+  const { error } = await supabase.rpc("answer_credits", {
+    p_rows: payments.map(({ account_uid, entry_reference }) => ({ account_uid, entry_reference })),
+    p_answer: answer,
+  });
+  if (error) throw error;
+}
+
+// Says what unexplained credits were, or takes the answer back (null). One answer covers every
+// payment sent: the database saves all of them or none.
+export function useAnswerCreditsMutation(queryClient: QueryClient) {
+  return useMutation<void, Error, { payments: Array<TxKey>; answer: string | null }>({
+    mutationFn: ({ payments, answer }) => saveCreditAnswer(payments, answer),
+    // The sync or an import may have explained one since the list loaded, and then none is saved.
+    onError: (error) => saveFailed("Couldn't save. List refreshed.", error),
+    onSuccess: (_data, { answer }) => toast.success(answer ? "Answer saved" : "Answer cleared"),
+    onSettled: () => refetchFlows(queryClient),
+  });
+}
+
 export type ReviewChoice = "transfer" | "count";
 
 // Settles a "To review" group: its rows take the chosen flow (a non-transfer row counts by its
@@ -590,6 +610,8 @@ export function useReviewGroupMutation(queryClient: QueryClient) {
 type PaybackVars = {
   payment: TxKey;
   contact: string;
+  /** A stored answer that says "not income". Only income can be a payback, so it is cleared first. */
+  transferAnswer?: string | undefined;
   /** Says what happened (the toast with Undo). Runs from here, so it still runs if the page closed. */
   announce?: (result: PaybackResult) => void;
 };
@@ -606,7 +628,8 @@ function refetchPayback(queryClient: QueryClient) {
 export function useRecordPaybackMutation(queryClient: QueryClient) {
   return useMutation<PaybackResult, Error, PaybackVars>({
     scope: PAYBACK_SCOPE,
-    mutationFn: async ({ payment, contact }) => {
+    mutationFn: async ({ payment, contact, transferAnswer }) => {
+      if (transferAnswer) await saveCreditAnswer([payment], null);
       const { data, error } = await supabase.rpc("record_payback", {
         // Bank payments always have an account; a null one is refused by the server ("Payment not found").
         p_account: payment.account_uid as string,
@@ -614,6 +637,12 @@ export function useRecordPaybackMutation(queryClient: QueryClient) {
         p_contact: contact,
         p_remember: true,
       });
+      if (error && transferAnswer) {
+        // Nothing was recorded, so the answer you had comes back. The first error is the one to show.
+        await saveCreditAnswer([payment], transferAnswer).catch((e) =>
+          console.error("Couldn't put the answer back", e),
+        );
+      }
       if (error) throw error;
       return data as unknown as PaybackResult;
     },
@@ -629,11 +658,15 @@ export function useRecordPaybackMutation(queryClient: QueryClient) {
   });
 }
 
+/** Names the "marked as paid back" message, so undoing from the list can take it away. */
+export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
+
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
-  return useMutation<void, Error, { payment: TxKey; forget: boolean }>({
+  type Vars = { payment: TxKey; forget: boolean; transferAnswer?: string | undefined };
+  return useMutation<void, Error, Vars>({
     scope: PAYBACK_SCOPE,
-    mutationFn: async ({ payment, forget }) => {
+    mutationFn: async ({ payment, forget, transferAnswer }) => {
       const { error } = await supabase.rpc("undo_payback", {
         // Bank payments always have an account; a null one is refused by the server ("Payment not found").
         p_account: payment.account_uid as string,
@@ -641,7 +674,11 @@ export function useUndoPaybackMutation(queryClient: QueryClient) {
         p_forget: forget,
       });
       if (error) throw error;
+      // Recording it cleared this answer, so the database has none to go back to.
+      if (transferAnswer) await saveCreditAnswer([payment], transferAnswer);
     },
+    // The message still on screen would offer an Undo that can only fail.
+    onSuccess: (_data, { payment }) => toast.dismiss(paybackToastId(payment)),
     onError: (error) => saveFailed("Couldn't undo", error),
     onSettled: () => refetchPayback(queryClient),
   });
