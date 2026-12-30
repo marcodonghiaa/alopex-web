@@ -1,4 +1,8 @@
-/** Every table of the user's own data that goes into data.json, with a stable order for paging. */
+/**
+ * Every table that goes into data.json, with a stable order for paging. All hold the user's own rows
+ * except fx_rates, which is shared: it stays last, because the rows before it say which currencies
+ * to include.
+ */
 export const EXPORT_TABLES = [
   { name: "accounts", order: ["uid"] },
   { name: "transactions", order: ["account_uid", "entry_reference"] },
@@ -24,6 +28,10 @@ export const EXPORT_TABLES = [
   { name: "user_categories", order: ["name"] },
   { name: "merchant_aliases", order: ["source_name", "amount"] },
   { name: "transfer_pairs", order: ["id"] },
+  { name: "payment_shares", order: ["account_uid", "entry_reference", "person_key"] },
+  { name: "payback_uses", order: ["id"] },
+  { name: "coinbase_unpriced", order: ["asset_symbol"] },
+  { name: "fx_rates", order: ["date", "currency"] },
 ] as const;
 
 export type ExportTableName = (typeof EXPORT_TABLES)[number]["name"];

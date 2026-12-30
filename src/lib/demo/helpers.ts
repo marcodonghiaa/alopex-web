@@ -19,6 +19,9 @@ export const DEMO_EXEMPT_TABLES = [
   "coinbase_unpriced",
   // Filled when the visitor answers "Is this Giulia?" on Who owes you.
   "payer_links",
+  // No screen reads these two directly; only the export does.
+  "payment_shares",
+  "payback_uses",
   "pending_bank_consents",
   "push_subscriptions",
 ] as const;

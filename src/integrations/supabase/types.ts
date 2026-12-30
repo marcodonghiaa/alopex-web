@@ -707,6 +707,100 @@ export type Database = {
         Update: { contact?: string; created_at?: string; payer_key?: string; user_id?: string };
         Relationships: [];
       };
+      payment_shares: {
+        Row: {
+          account_uid: string;
+          amount: number;
+          entry_reference: string;
+          person: string;
+          person_key: string;
+          position: number;
+          user_id: string;
+        };
+        Insert: {
+          account_uid: string;
+          amount: number;
+          entry_reference: string;
+          person: string;
+          person_key?: never;
+          position: number;
+          user_id: string;
+        };
+        Update: {
+          account_uid?: string;
+          amount?: number;
+          entry_reference?: string;
+          person?: string;
+          person_key?: never;
+          position?: number;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payment_shares_account_uid_entry_reference_fkey";
+            columns: ["account_uid", "entry_reference"];
+            isOneToOne: false;
+            referencedRelation: "transactions";
+            referencedColumns: ["account_uid", "entry_reference"];
+          },
+        ];
+      };
+      payback_uses: {
+        Row: {
+          amount: number | null;
+          amount_eur: number | null;
+          bill_account: string | null;
+          bill_ref: string | null;
+          created_at: string;
+          id: string;
+          kind: string;
+          payback_account: string | null;
+          payback_amount: number | null;
+          payback_currency: string | null;
+          payback_ref: string | null;
+          person_key: string | null;
+          user_id: string;
+        };
+        Insert: {
+          amount?: number | null;
+          amount_eur?: number | null;
+          bill_account?: string | null;
+          bill_ref?: string | null;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          payback_account?: string | null;
+          payback_amount?: number | null;
+          payback_currency?: string | null;
+          payback_ref?: string | null;
+          person_key?: string | null;
+          user_id: string;
+        };
+        Update: {
+          amount?: number | null;
+          amount_eur?: number | null;
+          bill_account?: string | null;
+          bill_ref?: string | null;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          payback_account?: string | null;
+          payback_amount?: number | null;
+          payback_currency?: string | null;
+          payback_ref?: string | null;
+          person_key?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payback_uses_bill_account_bill_ref_fkey";
+            columns: ["bill_account", "bill_ref"];
+            isOneToOne: false;
+            referencedRelation: "transactions";
+            referencedColumns: ["account_uid", "entry_reference"];
+          },
+        ];
+      };
       splitwise_balances: {
         Row: {
           balance: number;

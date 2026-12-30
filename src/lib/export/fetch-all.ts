@@ -50,6 +50,23 @@ export async function fetchAllRows(
   return rows;
 }
 
+/**
+ * The currencies whose exchange rates belong in the export: every one named in the user's own rows,
+ * plus USD, which crypto prices use without naming it. EUR needs no rate.
+ */
+export function currenciesIn(tables: Partial<ExportData>): Array<string> {
+  const found = new Set(["USD"]);
+  for (const rows of Object.values(tables)) {
+    for (const row of rows) {
+      for (const [column, value] of Object.entries(row)) {
+        if (!/(^|_)currency$/.test(column)) continue;
+        if (typeof value === "string" && value && value !== "EUR") found.add(value);
+      }
+    }
+  }
+  return [...found].sort();
+}
+
 /** All tables, one after another, under the signed-in user's own session. */
 export async function fetchAllTables(
   client: SupabaseClient,
@@ -58,11 +75,14 @@ export async function fetchAllTables(
 ): Promise<ExportData> {
   const out: Partial<ExportData> = {};
   for (const { name, order } of EXPORT_TABLES) {
+    const currencies = name === "fx_rates" ? currenciesIn(out) : [];
     out[name as ExportTableName] = await fetchAllRows(
       name,
       (from, to) => {
-        // eq(user_id) is belt and braces: row-level security already limits rows to the owner.
-        let q = client.from(name).select("*", { count: "exact" }).eq("user_id", userId);
+        const all = client.from(name).select("*", { count: "exact" });
+        // fx_rates is shared and has no user_id. For the rest, eq(user_id) is belt and braces:
+        // row-level security already limits rows to the owner.
+        let q = name === "fx_rates" ? all.in("currency", currencies) : all.eq("user_id", userId);
         for (const col of order) q = q.order(col, { ascending: true });
         return q.range(from, to) as unknown as PromiseLike<PageResult>;
       },

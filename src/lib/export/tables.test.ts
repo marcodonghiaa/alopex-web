@@ -13,6 +13,25 @@ describe("EXPORT_TABLES", () => {
     );
   });
 
+  // protects=paybacks reach data.json, and paging never skips or repeats one of their rows.
+  // fails_when=a payback table is dropped, or its order stops matching its primary key.
+  it("includes split shares and paybacks, ordered by their primary keys", () => {
+    expect(EXPORT_TABLES).toEqual(
+      expect.arrayContaining([
+        { name: "payment_shares", order: ["account_uid", "entry_reference", "person_key"] },
+        { name: "payback_uses", order: ["id"] },
+      ]),
+    );
+  });
+
+  // protects=unpriced Coinbase coins and exchange rates reach data.json, paged without gaps.
+  // fails_when=either is dropped or loses its stable order, or fx_rates is read before the rows
+  // that say which currencies it needs.
+  it("includes unpriced coins, and exchange rates last", () => {
+    expect(EXPORT_TABLES).toContainEqual({ name: "coinbase_unpriced", order: ["asset_symbol"] });
+    expect(EXPORT_TABLES.at(-1)).toEqual({ name: "fx_rates", order: ["date", "currency"] });
+  });
+
   it("lists each table once", () => {
     expect(new Set(names).size).toBe(names.length);
   });
