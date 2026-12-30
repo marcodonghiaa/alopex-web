@@ -125,6 +125,38 @@ const signature = (t: Trade) =>
     Number(t.fee_eur),
   ].join("|");
 
+type SavedTrade = Trade & { id?: string };
+
+/** The file's trades that are new, and the ones saved before without the broker's id. */
+function compareTrades(incoming: Array<Trade>, saved: Array<SavedTrade>) {
+  const idOf = (t: Trade) => (t.external_id ? `${t.source}|${t.external_id}` : null);
+  const savedIds = new Set(saved.map(idOf).filter((k) => k != null));
+  const claimed = new Set(incoming.map(idOf).filter((k) => k != null && savedIds.has(k)));
+  // Saved rows not already matched by id, grouped by contents: without an id, and with one.
+  const plain = new Map<string, Array<SavedTrade>>();
+  const withId = new Map<string, Array<SavedTrade>>();
+  for (const t of saved) {
+    const k = idOf(t);
+    if (k && claimed.has(k)) continue;
+    const pool = k ? withId : plain;
+    pool.set(signature(t), [...(pool.get(signature(t)) ?? []), t]);
+  }
+  const take = (pool: Map<string, Array<SavedTrade>>, t: Trade) => pool.get(signature(t))?.shift();
+  const seen = new Set<string>();
+  const withoutId: Array<{ incoming: Trade; saved: SavedTrade }> = [];
+  const fresh = incoming.filter((t) => {
+    const k = idOf(t);
+    if (k == null) return !take(plain, t) && !take(withId, t);
+    if (savedIds.has(k) || seen.has(k)) return false;
+    seen.add(k);
+    // The same trade saved before ids were kept. A saved row with another id is another trade.
+    const old = take(plain, t);
+    if (old) withoutId.push({ incoming: t, saved: old });
+    return !old;
+  });
+  return { fresh, withoutId };
+}
+
 /**
  * Importing the same file twice must not double your holdings: leave out what's already saved.
  * A trade with the broker's own id matches by that id, so two identical buys on one day stay two.
@@ -132,31 +164,24 @@ const signature = (t: Trade) =>
  * saved row per incoming row: two identical saved buys cover two incoming ones, not every copy.
  */
 export function newTrades(incoming: Array<Trade>, saved: Array<Trade>): Array<Trade> {
-  const idOf = (t: Trade) => (t.external_id ? `${t.source}|${t.external_id}` : null);
-  const savedIds = new Set(saved.map(idOf).filter((k) => k != null));
-  const claimed = new Set(incoming.map(idOf).filter((k) => k != null && savedIds.has(k)));
-  // Saved rows not already matched by id, counted by contents: without an id, and with one.
-  const plain = new Map<string, number>();
-  const withId = new Map<string, number>();
-  for (const t of saved) {
-    const k = idOf(t);
-    if (k && claimed.has(k)) continue;
-    const pool = k ? withId : plain;
-    pool.set(signature(t), (pool.get(signature(t)) ?? 0) + 1);
-  }
-  const take = (pool: Map<string, number>, t: Trade) => {
-    const left = pool.get(signature(t)) ?? 0;
-    if (left > 0) pool.set(signature(t), left - 1);
-    return left > 0;
-  };
-  const seen = new Set<string>();
-  return incoming.filter((t) => {
-    const k = idOf(t);
-    if (k == null) return !take(plain, t) && !take(withId, t);
-    if (savedIds.has(k) || seen.has(k)) return false;
-    seen.add(k);
-    // The same trade saved before ids were kept. A saved row with another id is another trade.
-    return !take(plain, t);
+  return compareTrades(incoming, saved).fresh;
+}
+
+export interface TradeFill {
+  id: string;
+  patch: { source: string; external_id: string; tax_eur?: number };
+}
+
+/**
+ * Trades saved before the broker's id and tax were kept, and what this file adds to them. A tax
+ * you saved is never replaced, and a trade from another broker is left alone.
+ */
+export function tradesToFill(incoming: Array<Trade>, saved: Array<SavedTrade>): Array<TradeFill> {
+  return compareTrades(incoming, saved).withoutId.flatMap(({ incoming: t, saved: old }) => {
+    if (!old.id || !t.source || !t.external_id) return [];
+    if (old.source && old.source !== t.source) return [];
+    const tax = !Number(old.tax_eur ?? 0) && t.tax_eur ? { tax_eur: t.tax_eur } : {};
+    return [{ id: old.id, patch: { source: t.source, external_id: t.external_id, ...tax } }];
   });
 }
 

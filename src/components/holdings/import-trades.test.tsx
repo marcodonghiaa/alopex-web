@@ -121,6 +121,7 @@ vi.mock("@/integrations/supabase/client", () => {
           const chain = {
             eq: (c: string, v: unknown) => (where.push([c, v]), chain),
             in: (c: string, v: unknown) => (where.push([c, v]), chain),
+            is: (c: string, v: unknown) => (where.push([c, v]), chain),
             then: (resolve: (v: unknown) => void) =>
               resolve({ error: db.updateError ? { message: db.updateError } : null }),
           };
@@ -2367,6 +2368,115 @@ describe("ImportTrades", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Save 5 trades" }));
       await waitFor(() => expect(toast.success).toHaveBeenCalled());
       expect(db.matchCalls).toBe(0);
+    });
+  });
+
+  describe("trades saved before the broker's id and tax were kept", () => {
+    /** The sample file's trades as an older version saved them: no broker, no id, no tax. */
+    const oldTrades = () => {
+      const csv = readFileSync("src/lib/brokers/fixtures/trade_republic.csv", "utf8");
+      const { trades } = parseTradesCsv(csv, {
+        kind: "stock",
+        knownKeys: new Set(["XX0000000001", "XX0000000002"]),
+        today: "2026-12-30",
+      });
+      return trades.map((t, i) => ({
+        ...t,
+        id: `old-${i + 1}`,
+        source: null,
+        external_id: null,
+        tax_eur: 0,
+        fileId: t.external_id,
+      }));
+    };
+    const load = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Trade Republic/ }));
+      const csv = readFileSync("src/lib/brokers/fixtures/trade_republic.csv", "utf8");
+      fireEvent.change(screen.getByLabelText("CSV file"), {
+        target: { files: [new File([csv], "export.csv", { type: "text/csv" })] },
+      });
+    };
+    const filled = () => db.updated.filter(([table]) => table === "holding_trades");
+
+    it("completes them instead of skipping them, and matches the bank rows", async () => {
+      db.match = { matched: 1, cleared: 0, unmatched: 0 };
+      const old = oldTrades();
+      open("stock", old);
+      load();
+      expect(await screen.findByText("Completes 4 trades you saved before")).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: /^(Save|Update) / }));
+      await waitFor(() => expect(db.matchCalls).toBe(1));
+      expect(db.inserted).toEqual([]);
+      expect(
+        filled().map(([, patch, where]) => [patch["source"], patch["external_id"], where]),
+      ).toEqual(
+        old.map((t) => [
+          "trade_republic",
+          t.fileId,
+          [
+            ["id", t.id],
+            ["external_id", null],
+          ],
+        ]),
+      );
+    });
+
+    it("says so when that is all the file adds, with no Undo", async () => {
+      vi.mocked(toast.success).mockClear();
+      db.stocks.splice(0, Infinity);
+      const row =
+        '"2026-03-01T09:00:00Z","2026-03-01","DEFAULT","TRADING","SELL","FUND","Example","XX0000000001","-1","100.00","100.00","-1.00","-2.50","EUR","sale-1",""';
+      const file = `"datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","transaction_id","counterparty_iban"\n${row}`;
+      const saved = {
+        id: "old-1",
+        kind: "stock",
+        key: "XX0000000001",
+        side: "sell",
+        trade_date: "2026-03-01",
+        shares: 1,
+        price_eur: 100,
+        fee_eur: 1,
+      };
+      open("stock", [saved]);
+      pickText(/Trade Republic/, file);
+      fireEvent.click(await screen.findByRole("button", { name: "Update 1 trade" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(filled().map(([, patch]) => patch)).toEqual([
+        { source: "trade_republic", external_id: "sale-1", tax_eur: 2.5 },
+      ]);
+      const [title, options] = vi.mocked(toast.success).mock.lastCall!;
+      expect(title).toBe("Updated 1 trade");
+      expect(options ?? {}).not.toHaveProperty("action");
+    });
+
+    it("says what was saved when completing them fails", async () => {
+      open("stock", oldTrades());
+      load();
+      const save = await screen.findByRole("button", { name: /^Save .*row/ });
+      db.updateError = "offline";
+      fireEvent.click(save);
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /saved, but your older trades weren't completed \(offline\)\. Import the file again/,
+      );
+      db.updateError = null;
+    });
+
+    it("another broker's old trades stay as they are", async () => {
+      open("crypto");
+      pick(/Ledger Live/, "ledger_live.csv");
+      fireEvent.click(await screen.findByRole("button", { name: "Save 5 trades" }));
+      await waitFor(() => expect(db.inserted).toHaveLength(5));
+      const old = db.inserted.map((t, i) => ({
+        ...(t as unknown as Trade),
+        id: `old-${i}`,
+        source: null,
+        external_id: null,
+      }));
+      cleanup();
+      open("crypto", old);
+      pick(/Ledger Live/, "ledger_live.csv");
+      expect(await screen.findByText("5 trades")).toBeVisible();
+      expect(screen.queryByText(/^Completes/)).toBeNull();
     });
   });
 

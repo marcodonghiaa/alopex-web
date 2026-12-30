@@ -39,6 +39,8 @@ import { loadRates, rateLookup } from "@/lib/brokers/rates";
 import {
   detectBroker,
   newTrades,
+  tradesToFill,
+  type TradeFill,
   parseTradesCsv,
   shareUpdates,
   summarizeImport,
@@ -146,6 +148,20 @@ async function saveSenders(fixes: ReturnType<typeof sendersToFill>) {
   }
 }
 
+/** Adds the broker's id and tax to trades saved without them. Ten at a time: each has its own values. */
+async function completeTrades(fills: Array<TradeFill>) {
+  for (let i = 0; i < fills.length; i += 10) {
+    const results = await Promise.all(
+      fills.slice(i, i + 10).map(({ id, patch }) =>
+        // Only while it still has no id: another tab may have completed it.
+        supabase.from("holding_trades").update(patch).eq("id", id).is("external_id", null),
+      ),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw failed.error;
+  }
+}
+
 async function undoImport(undo: ImportUndo) {
   await deleteIds("holding_trades", undo.trades);
   await deleteIds("investment_events", undo.events);
@@ -159,6 +175,12 @@ async function undoImport(undo: ImportUndo) {
   }
   for (const { target, shares } of undo.counts) await saveQuantity(target, shares);
 }
+
+/** "96 trades and 1 deposit"; empty when there are none. */
+const updatedRows = (trades: number, deposits: number) =>
+  [trades > 0 && plural(trades, "trade"), deposits > 0 && plural(deposits, "deposit")]
+    .filter(Boolean)
+    .join(" and ");
 
 const dateFormat = new Intl.DateTimeFormat(dateLocale(), {
   day: "numeric",
@@ -276,6 +298,15 @@ export function ImportTrades({
     );
   }, [firstPass, ctx, need, rates.data, text, broker]);
   const fresh = useMemo(() => (parsed ? newTrades(parsed.trades, saved) : []), [parsed, saved]);
+  // Trades saved before the broker's id was kept. Only for brokers whose bank rows are matched:
+  // without the id, a buy can't be linked to its payment, which then counts as spending.
+  const fills = useMemo(
+    () =>
+      parsed && BANK_MATCHED_BROKERS.has(fileBroker?.id ?? "")
+        ? tradesToFill(parsed.trades, saved)
+        : [],
+    [parsed, saved, fileBroker],
+  );
   // Dividends, interest, fees, taxes and transfers in the file that aren't saved yet.
   const savedEvents = useQuery({
     queryKey: ["investment-events"],
@@ -407,13 +438,16 @@ export function ImportTrades({
         trades: trades.length,
         events,
         senders: senders.length,
+        fills: fills.length,
         counts: updates.length,
         added: added.length,
         missedNames,
         undo,
         matches,
         match:
-          matches && trades.length + events + senders.length > 0 ? await matchBrokerRows() : null,
+          matches && trades.length + events + senders.length + fills.length > 0
+            ? await matchBrokerRows()
+            : null,
       });
       // One insert is one statement: all the rows land, or none do.
       if (trades.length > 0) {
@@ -465,26 +499,45 @@ export function ImportTrades({
         if (error) throw error;
         undo.events = (savedRows ?? []).map((r) => r.id);
       }
-      // Rows from an earlier import: Undo must not delete them, so they stay out of `undo`.
-      try {
-        await saveSenders(senders);
-      } catch (e) {
-        // Everything else is saved by now: say so, as above.
+      // Everything else is saved by now: say so, as above.
+      const failedAfter = (e: unknown, what: string) => {
         const saved = [
           trades.length > 0 && plural(trades.length, "trade"),
           undo.counts.length > 0 && plural(undo.counts.length, "share count"),
           undo.events.length > 0 && plural(undo.events.length, "income and cash row"),
         ].filter(Boolean);
-        if (saved.length === 0) throw e;
-        throw new Error(
-          `${saved.join(", ")} saved, but who sent your earlier deposits wasn't (${(e as Error).message}). Import the file again to save it.`,
+        if (saved.length === 0) return e;
+        return new Error(
+          `${saved.join(", ")} saved, but ${what} (${(e as Error).message}). Import the file again to save it.`,
         );
+      };
+      // Rows from an earlier import: Undo must not delete them, so they stay out of `undo`.
+      try {
+        await saveSenders(senders);
+      } catch (e) {
+        throw failedAfter(e, "who sent your earlier deposits wasn't");
+      }
+      try {
+        await completeTrades(fills);
+      } catch (e) {
+        throw failedAfter(e, "your older trades weren't completed");
       }
       return done(undo.events.length);
     },
     // Counts come from the save itself: the dialog may have been cleared while it ran.
     // Worded as the sibling CSV import's "Imported 3 rows".
-    onSuccess: ({ trades, events, senders, counts, added, missedNames, undo, matches, match }) => {
+    onSuccess: ({
+      trades,
+      events,
+      senders,
+      fills,
+      counts,
+      added,
+      missedNames,
+      undo,
+      matches,
+      match,
+    }) => {
       const imported = [
         trades > 0 && plural(trades, "trade"),
         events > 0 && plural(events, "income and cash row"),
@@ -497,6 +550,8 @@ export function ImportTrades({
       ]
         .filter(Boolean)
         .join(", ");
+      // Rows saved before that this file completed. Undo leaves them alone.
+      const completed = updatedRows(fills, senders);
       toast.success(
         imported && changed
           ? `Imported ${imported}, ${changed}`
@@ -504,8 +559,8 @@ export function ImportTrades({
             ? `Imported ${imported}`
             : changed
               ? changed[0]!.toUpperCase() + changed.slice(1)
-              : senders > 0
-                ? `Updated ${plural(senders, "deposit")}`
+              : completed
+                ? `Updated ${completed}`
                 : "Nothing new imported",
         imported || changed
           ? {
@@ -528,7 +583,7 @@ export function ImportTrades({
                     .finally(refresh),
               },
             }
-          : senders > 0
+          : completed
             ? { description: matchSummary(match) }
             : undefined,
       );
@@ -649,7 +704,7 @@ export function ImportTrades({
   );
   const ok = parsed != null && parsed.errors.length === 0;
   // Rows of the file saved before; known once your saved rows have loaded.
-  const skippedTrades = parsed ? parsed.trades.length - fresh.length : 0;
+  const skippedTrades = parsed ? parsed.trades.length - fresh.length - fills.length : 0;
   const skippedEvents =
     parsed?.events && savedEvents.data ? parsed.events.length - freshEvents.length : 0;
   // Saved before your accounts are known, a deposit would lose who sent it.
@@ -664,7 +719,8 @@ export function ImportTrades({
     freshEvents.length === 0 &&
     updates.length === 0 &&
     toAdd.length === 0 &&
-    senders.length === 0;
+    senders.length === 0 &&
+    fills.length === 0;
   // Without the holdings or the rates the file can't be read: no spinner next to the error.
   const stuck = !parsed && (keys.isError || (rates.isError && !retrying));
   const title =
@@ -1023,6 +1079,11 @@ export function ImportTrades({
                     .join(" · ")}
                 </p>
               )}
+              {fills.length > 0 && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Completes {plural(fills.length, "trade")} you saved before
+                </p>
+              )}
               {senders.length > 0 && (
                 <p className="mt-0.5 text-sm text-muted-foreground">
                   Adds who sent {plural(senders.length, "deposit")} you imported before
@@ -1209,7 +1270,8 @@ export function ImportTrades({
                   updates.length === 0 &&
                   freshEvents.length === 0 &&
                   toAdd.length === 0 &&
-                  senders.length === 0) ||
+                  senders.length === 0 &&
+                  fills.length === 0) ||
                 (parsed.events != null && !savedEvents.data) ||
                 accountsPending ||
                 save.isPending
@@ -1233,8 +1295,8 @@ export function ImportTrades({
                   ? kind === "crypto"
                     ? "Save holdings"
                     : "Save share counts"
-                  : senders.length > 0
-                    ? `Update ${plural(senders.length, "deposit")}`
+                  : senders.length > 0 || fills.length > 0
+                    ? `Update ${updatedRows(fills.length, senders.length)}`
                     : "Save trades"}
             </Button>
           </div>
