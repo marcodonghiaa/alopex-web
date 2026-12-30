@@ -1156,13 +1156,15 @@ describe("ImportTrades", () => {
     const client = open("stock");
     const invalidate = vi.spyOn(client, "invalidateQueries");
     fireEvent.click(await pickTradeRepublic());
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(8));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(9));
     // In any order: they all refetch at once.
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       expect.arrayContaining([
         ["holding-trades"],
         ["investment-events"],
         ["holding-keys", "stock"],
+        // Even with no match: how far the last import reaches has changed.
+        ["unexplained-credits"],
         ["holding-performance"],
         ["holding-performance-from"],
         ["holding-performance-days"],
@@ -2527,6 +2529,18 @@ describe("ImportTrades", () => {
       const [title, options] = vi.mocked(toast.success).mock.lastCall!;
       expect(title).toBe("Updated 2 deposits");
       expect(options).not.toHaveProperty("action");
+    });
+
+    it("refreshes every money page when only a sender was filled in, though no new row matched", async () => {
+      db.accounts.push({ iban: MINE });
+      db.events.push(savedDeposit(1));
+      db.match = { matched: 0, cleared: 0, unmatched: 0 };
+      const client = open("stock");
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      pickText(/Trade Republic/, deposits(MINE));
+      fireEvent.click(await screen.findByRole("button", { name: "Update 1 deposit" }));
+      // Called with no filter: every list, as the payment's type and category changed.
+      await waitFor(() => expect(invalidate).toHaveBeenCalledWith());
     });
 
     it("fills in more than a hundred deposits, a hundred at most per request", async () => {

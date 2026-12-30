@@ -532,7 +532,8 @@ export function ImportTrades({
             ? { description: matchSummary(match) }
             : undefined,
       );
-      if (match?.matched) bankRowsChanged();
+      // A sender filled in changes what an already matched deposit was, so it counts too.
+      if (match?.matched || senders > 0) bankRowsChanged();
       // One line for all of them, however many.
       if (missedNames.length > 0)
         toast.error(
@@ -553,6 +554,8 @@ export function ImportTrades({
   function refresh() {
     invalidateHoldings(queryClient, kind, { events: true });
     void queryClient.invalidateQueries({ queryKey: ["holding-keys", kind] });
+    // How far the last import reaches ("Import a newer file") changes even when no bank row matched.
+    void queryClient.invalidateQueries({ queryKey: ["unexplained-credits"] });
   }
 
   // Choosing a source or a file removes the control you used: focus goes on to the next step.
