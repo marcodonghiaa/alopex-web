@@ -114,6 +114,12 @@ function DueCredits({
   // The payment the payback form is open for, so the form never moves on to another one.
   const [paybackFor, setPaybackFor] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  // A payment that left the list starts fresh if it comes back, so forget what was set for it.
+  const dueIds = new Set(due.map(txId));
+  if ([...ticked].some((id) => !dueIds.has(id))) {
+    setTicked(new Set([...ticked].filter((id) => dueIds.has(id))));
+  }
+  if (paybackFor !== null && !dueIds.has(paybackFor)) setPaybackFor(null);
   // With one payment there is nothing to choose, so it needs no box to tick.
   const single = due.length === 1;
   const picked = single ? due : due.filter((c) => ticked.has(txId(c)));

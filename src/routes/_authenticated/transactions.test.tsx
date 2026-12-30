@@ -1978,6 +1978,59 @@ describe("Money not counted yet on Activity", () => {
     expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
   });
 
+  // A payment answered and then cleared is a new question: nothing said before may still apply to it.
+  const second = credit({ entry_reference: "c2", amount: 45, amount_eur: 45 });
+  const third = credit({ entry_reference: "c3", amount: 20, amount_eur: 20 });
+  const box = (name: RegExp) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+  const clearFirst = async () => {
+    rows["v_unexplained_credits"] = [credit(), second, third];
+    await click("Clear");
+    await screen.findByRole("button", { name: /To review \(3\)/ });
+  };
+
+  it("brings a cleared answer back unticked, and keeps the other ticks", async () => {
+    show(credit(), second, third);
+    await open(/To review \(3\)/);
+    await click("Answer by hand");
+    await userEvent.click(box(/€80.00/));
+    rows["v_unexplained_credits"] = [credit(interest), second, third];
+    await click("Salary");
+    await screen.findByRole("button", { name: /To review \(2\)/ });
+    await userEvent.click(box(/€45.00/));
+    await clearFirst();
+    expect(box(/€80.00/).checked).toBe(false);
+    expect(box(/€45.00/).checked).toBe(true);
+    expect(screen.getByText(/1 picked/)).toBeTruthy();
+  });
+
+  it("keeps the ticks when an answer isn't saved", async () => {
+    show(credit(), second, third);
+    await open(/To review \(3\)/);
+    await click("Answer by hand");
+    await userEvent.click(box(/€80.00/));
+    failRpc.add("answer_credits");
+    await click("Salary");
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(box(/€80.00/).checked).toBe(true);
+  });
+
+  it("doesn't reopen the payback form of a payment answered another way, then cleared", async () => {
+    rows["splitwise_balances"] = [owes("Anna", 30)];
+    show(credit(), second, third);
+    await open(/To review \(3\)/);
+    await click("Answer by hand");
+    await userEvent.click(box(/€80.00/));
+    await click("Payback");
+    await screen.findByLabelText(/Who paid you €80.00/);
+    rows["v_unexplained_credits"] = [credit(interest), second, third];
+    await click("Salary");
+    await screen.findByRole("button", { name: /To review \(2\)/ });
+    await clearFirst();
+    if (!box(/€80.00/).checked) await userEvent.click(box(/€80.00/));
+    expect(screen.getByText(/1 picked/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Who paid you/)).toBeNull();
+  });
+
   it("closes the payback form without recording anything", async () => {
     rows["splitwise_balances"] = [owes("Anna", 30)];
     show(credit());
