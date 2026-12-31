@@ -243,6 +243,44 @@ describe("Which bills it paid", () => {
     expect(await open("a")).toBe(20);
   });
 
+  it("keeps a part you typed when the shares are corrected, but never more than is open", async () => {
+    await seed(bill("a", "Bar", { amount: 60, owed_by: "Nora, Ben" }), credit(30));
+    await pickNora();
+    await retype(amount(/^Amount for Bar/), "12");
+    const correct = async (nora: string, ben: string) => {
+      await press(/^Change shares: Bar/);
+      await retype(await screen.findByRole("textbox", { name: "Nora" }), nora);
+      await retype(screen.getByRole("textbox", { name: "Ben" }), ben);
+      await press("Save");
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Ben" })).toBeNull());
+      await waitFor(() =>
+        expect(screen.getByRole("dialog")).toHaveTextContent(`€${nora}.00 open`),
+      );
+    };
+    await correct("25", "15");
+    expect(amount(/^Amount for Bar/).value).toBe("12");
+    await correct("10", "30");
+    expect(amount(/^Amount for Bar/).value).toBe("10");
+  });
+
+  it("gives a share that grew no more than the money the other bills leave", async () => {
+    await seed(
+      bill("a", "Bar", { booking_date: "2026-10-01" }),
+      bill("b", "Pizzeria", { amount: 60, owed_by: "Nora, Ben" }),
+      credit(45),
+    );
+    await pickNora();
+    // Off and on again: the same amounts, now the user's own choice.
+    await userEvent.click(screen.getByRole("checkbox", { name: /Bar/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Bar/ }));
+    await press(/^Change shares: Pizzeria/);
+    await retype(await screen.findByRole("textbox", { name: "Nora" }), "30");
+    await retype(screen.getByRole("textbox", { name: "Ben" }), "10");
+    await press("Save");
+    await waitFor(() => expect(amount(/^Amount for Pizzeria/).value).toBe("25"));
+    expect(amount(/^Amount for Bar/).value).toBe("20");
+  });
+
   it("asks for a name on a bill that has none, and then lists it", async () => {
     await seed(bill("n", "Trattoria", { owed_by: null }), credit(20));
     await pickNoName();
