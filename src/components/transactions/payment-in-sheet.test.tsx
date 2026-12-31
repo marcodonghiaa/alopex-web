@@ -164,7 +164,7 @@ describe("Who paid you back", () => {
 });
 
 describe("Which bills it paid", () => {
-  // protects=Marco can change the suggested bill (first test of the plan)
+  // protects=the user can change the suggested bill (first test of the plan)
   it("suggests the oldest bill, and lets you move the money to another one", async () => {
     await seed(bill("a", "Bar", { booking_date: "2026-10-01" }), bill("b", "Pizzeria"), credit(15));
     await pickNora();
@@ -203,7 +203,7 @@ describe("Which bills it paid", () => {
     expect(save.disabled).toBe(false);
   });
 
-  // protects=Marco can change an old bill's share (first test of the plan)
+  // protects=the user can change an old bill's share (first test of the plan)
   it("says an old bill's part is assumed equal, and takes the corrected amounts", async () => {
     await seed(bill("a", "Bar", { amount: 60, owed_by: "Nora, Ben" }), credit(30));
     await pickNora();
