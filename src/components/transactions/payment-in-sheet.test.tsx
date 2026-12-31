@@ -16,6 +16,9 @@ import { createFakeClient } from "@/lib/demo/fake-client";
 import { DEMO_USER_ID } from "@/lib/demo/generate";
 import { PaymentInSheet } from "./payment-in-sheet";
 
+// jsdom has no pointer capture; the toast asks for it when its Undo is pressed.
+HTMLElement.prototype.setPointerCapture ??= () => {};
+
 const ACC = "acc";
 const bill = (ref: string, creditor_name: string, over: Record<string, unknown> = {}) => ({
   entry_reference: ref,
