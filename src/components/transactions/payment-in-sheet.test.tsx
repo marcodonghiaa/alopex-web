@@ -342,6 +342,30 @@ describe("Which bills it paid", () => {
     expect(await screen.findByRole("textbox", { name: /^Amount for Bar/ })).toBeTruthy();
   });
 
+  // protects=no second read of the bills once saved: the database refuses it ("already checked")
+  it("does not ask for the bills again after saving", async () => {
+    await seed(bill("a", "Bar"), credit(20));
+    const rpc = vi.spyOn(c, "rpc");
+    const previews = () => rpc.mock.calls.filter(([fn]) => String(fn) === "preview_payback").length;
+    await pickNora();
+    expect(previews()).toBe(1);
+    await press("Save payback");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(previews()).toBe(1);
+  });
+
+  it("shows cents with two digits, and whole amounts without", async () => {
+    await seed(
+      bill("a", "Bar", { booking_date: "2026-10-01", personal_amount: 25.4 }),
+      bill("b", "Pizzeria"),
+      credit(34.6),
+    );
+    await pickNora();
+    expect(amount(/^Amount for Bar/).value).toBe("14.60");
+    expect(amount(/^Amount for Pizzeria/).value).toBe("20");
+  });
+
   it("keeps the picker open when saving is refused", async () => {
     await seed(bill("a", "Bar"), credit(20));
     await pickNora();
@@ -407,7 +431,12 @@ describe("The payment's details", () => {
       within(changes)
         .getAllByRole("listitem")
         .map((l) => l.textContent),
-    ).toEqual(["Bar, 10 Oct: Nora owes you €20.00 again.", "The payment counts as income again."]);
+    ).toEqual([
+      "Bar, 10 Oct: Nora owes you €20.00 again.",
+      "The payment counts as income again.",
+      // Undo keeps the payer that saving remembered.
+      "Alopex still remembers that this sender is Nora.",
+    ]);
     await press("Keep it");
     expect(await open("a")).toBe(0);
     await press("Undo payback");
@@ -416,6 +445,18 @@ describe("The payment's details", () => {
     await waitFor(async () => expect(await open("a")).toBe(20));
     expect(onClose).toHaveBeenCalled();
     expect(await payment()).toMatchObject({ payback_contact: null });
+  });
+
+  it.each([
+    ["nobody", null],
+    ["somebody else since", "Ben"],
+  ])("does not say so when the sender is remembered as %s", async (_who, contact) => {
+    await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
+    if (contact) await c.from("payer_links").insert({ payer_key: "nora verdi", contact } as never);
+    show();
+    await press("Undo payback");
+    const changes = await screen.findByRole("list", { name: "What changes" });
+    expect(changes).not.toHaveTextContent("remembers");
   });
 
   it("still undoes when a bill it paid was deleted since", async () => {
@@ -439,13 +480,18 @@ describe("The payment's details", () => {
     expect(screen.getByRole("button", { name: "Undo payback" })).toBeEnabled();
   });
 
-  it("does not undo blindly when what changes can't load", async () => {
+  it.each(["payback_uses", "payer_links"])("does not undo blindly without %s", async (missing) => {
     await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
     const from = c.from.bind(c) as (table: string) => unknown;
-    c.from = ((table: string) => {
-      if (table === "payback_uses") throw new Error("offline");
-      return from(table);
-    }) as never;
+    // The database answers with an error, like a refused read.
+    const failed = Promise.resolve({ data: null, error: { message: "offline" } });
+    const refused: Record<string, unknown> = {
+      select: () => refused,
+      eq: () => refused,
+      order: () => failed,
+      maybeSingle: () => failed,
+    };
+    c.from = ((table: string) => (table === missing ? refused : from(table))) as never;
     show();
     await press("Undo payback");
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what this changes");

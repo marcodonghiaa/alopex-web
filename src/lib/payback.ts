@@ -514,6 +514,8 @@ export function undoChanges(
   payment: PaymentIn,
   uses: Array<PaybackUse>,
   bills: Array<PaybackBill>,
+  /** Whether this sender is still remembered as that person: undoing leaves that as it is. */
+  stillLinked = false,
   now: Date = new Date(),
 ): Array<string> {
   if (payment.payback_contact === "") {
@@ -561,7 +563,8 @@ export function undoChanges(
       ? `${what}: you owe ${name} ${sum} again.`
       : `${what}: ${name} owes you ${sum} again.`;
   });
-  return [...lines, ...placed, becomes(payment)];
+  const linked = stillLinked ? [`Alopex still remembers that this sender is ${name}.`] : [];
+  return [...lines, ...placed, becomes(payment), ...linked];
 }
 
 const blank = (text: string | null) => !text?.trim();

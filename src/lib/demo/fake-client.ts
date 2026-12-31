@@ -1,3 +1,4 @@
+import { payerKey, payerNameOf } from "@/lib/payer";
 import { addDays, formatISODate } from "@/lib/date";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
@@ -186,31 +187,6 @@ function demoStatementRows(now: Date) {
   ];
 }
 
-// Mirrors payer_name_of and payer_key in the database: the bank's payer, compared without case,
-// accents, spacing or punctuation.
-const payerNameOf = (t: Row): string | null =>
-  String(t["debtor_name"] ?? "").trim() || String(t["creditor_name"] ?? "").trim() || null;
-const FOLD: Record<string, string> = {
-  ł: "l",
-  ø: "o",
-  đ: "d",
-  ħ: "h",
-  ı: "i",
-  ß: "ss",
-  æ: "ae",
-  œ: "oe",
-};
-export const payerKey = (name: string | null): string | null =>
-  (name ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[łøđħıßæœ]/gu, (ch) => FOLD[ch] ?? ch)
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    // Characters, not UTF-16 units, like left() in the database.
-    .match(/^[\s\S]{0,200}/u)?.[0]
-    .trim() || null;
 // Mirrors payback_eligible: plain incoming money only.
 const paybackEligible = (t: Row): boolean =>
   t["credit_debit_indicator"] === "CRDT" &&

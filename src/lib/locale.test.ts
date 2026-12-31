@@ -222,6 +222,11 @@ describe("inputNumber", () => {
     expect(inputNumber(0.123456789012)).toBe("0,123456789012");
     expect(inputNumber(1234.5)).toBe("1234,5");
   });
+
+  it("can keep a last zero, as money has: 14,60", () => {
+    setLocaleOverride("it-IT");
+    expect(inputNumber(14.6, 2, 2)).toBe("14,60");
+  });
 });
 
 describe("ambiguousNumberHint", () => {

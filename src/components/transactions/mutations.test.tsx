@@ -103,6 +103,7 @@ import {
   useShareMutation,
   useSettleShareMutation,
   useSettleSplitMutation,
+  useApplyPaybackMutation,
   useRecordPaybackMutation,
   useUndoPaybackMutation,
   useSplitMutation,
@@ -1361,6 +1362,27 @@ describe("payback answers", () => {
     });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["payback-candidates"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["splits"] });
+  });
+
+  // protects=bills picked for another payment are never older than the last save
+  it.each([
+    ["saved", null, false],
+    ["refused", { message: "no" }, true],
+  ])("a %s payback makes the bills out of date", async (_what, error, own) => {
+    const { queryClient, wrapper } = setup();
+    const mine = ["payback-bills", "a1|p1", "anna"];
+    const other = ["payback-bills", "a1|p2", "anna"];
+    for (const key of [mine, other]) queryClient.setQueryData(key, {});
+    rpc.mockResolvedValueOnce({ data: { not_placed: 0, linked: true }, error });
+    const { result: hook } = renderHook(() => useApplyPaybackMutation(queryClient), { wrapper });
+    await act(() =>
+      hook.current
+        .mutateAsync({ payment, contact: "Anna", shares: [], announce: () => {} })
+        .catch(() => {}),
+    );
+    expect(queryClient.getQueryState(other)?.isInvalidated).toBe(true);
+    // Once saved, the database refuses to list bills for this payment.
+    expect(queryClient.getQueryState(mine)?.isInvalidated).toBe(own);
   });
 
   // protects=an answered question can't be answered twice; fails_when=its row stays until the

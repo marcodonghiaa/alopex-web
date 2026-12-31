@@ -682,10 +682,15 @@ type PaybackVars = {
   /** Says what happened (the toast with Undo). Runs from here, so it still runs if the page closed. */
   announce?: (result: PaybackResult) => void;
 };
-const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACK_BILLS_KEY, PAYBACKS_KEY];
-function refetchPayback(queryClient: QueryClient) {
+const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACKS_KEY];
+/** `saved`: a payment that just became a payback. The database refuses to list bills for it. */
+function refetchPayback(queryClient: QueryClient, saved?: TxKey) {
   refetchFlows(queryClient);
   for (const k of PAYBACK_KEYS) void queryClient.invalidateQueries({ queryKey: [k] });
+  void queryClient.invalidateQueries({
+    queryKey: [PAYBACK_BILLS_KEY],
+    predicate: (q) => !saved || q.queryKey[1] !== txId(saved),
+  });
 }
 
 /**
@@ -753,7 +758,8 @@ export function useApplyPaybackMutation(queryClient: QueryClient) {
     },
     onSuccess: (result, { announce }) => announce(result),
     onError: (error) => saveFailed("Couldn't save", error),
-    onSettled: () => refetchPayback(queryClient),
+    onSettled: (_result, error, { payment }) =>
+      refetchPayback(queryClient, error ? undefined : payment),
   });
 }
 

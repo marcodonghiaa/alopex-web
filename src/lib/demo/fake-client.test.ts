@@ -1707,7 +1707,7 @@ describe("fake client: payback matching mirrors the database", () => {
 
 describe("demo payerKey matches the database's payer_key", () => {
   it("folds the same letters and cuts at 200", async () => {
-    const { payerKey } = await import("./fake-client");
+    const { payerKey } = await import("@/lib/payer");
     expect(
       payerKey(
         "Řehoř ŁUKASZ Øster Šťastný Dvořák Ćwik Węgrzyn Nagy Ödön Győző Žanić Ålund Ærø Straße",
