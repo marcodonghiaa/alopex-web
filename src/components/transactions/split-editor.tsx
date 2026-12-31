@@ -86,6 +86,8 @@ function AmountField({
         value={value}
         aria-invalid={invalid}
         aria-describedby={invalid ? problemId : undefined}
+        // Typing replaces the amount that is there.
+        onFocus={(e) => e.target.select()}
         onChange={(e) => onChange(e.target.value)}
         className="font-figure w-28 text-right"
       />
@@ -161,7 +163,11 @@ function SplitForm({
     const shares = entry.shares.map((s) => ({ person: s.person, amount: s.amount! }));
     const others = shares.reduce((sum, s) => sum + s.amount, 0);
     // The database wants the exact total: your part is what the shares leave.
-    onSave({ mine: Number((full - others).toFixed(6)), shares });
+    onSave({
+      mine: Number((full - others).toFixed(6)),
+      shares,
+      ...(paid.size > 0 && { partPaid: true }),
+    });
   };
 
   const paidList = typed.shares
@@ -227,6 +233,14 @@ function SplitForm({
           </p>
         )}
       </div>
+      {paidList && (
+        <p className="text-xs text-muted-foreground">
+          Already paid: <span className="font-figure">{paidList}</span>.{" "}
+          {start.byPayback
+            ? "This split can't be cleared while a payback counts on it."
+            : "To clear this split, first reopen it on Who owes you."}
+        </p>
+      )}
       <div className="space-y-1.5">
         <AmountField
           label="Your part"
@@ -284,15 +298,8 @@ function SplitForm({
       >
         Split equally
       </Button>
-      {paidList && (
-        <p className="text-xs text-muted-foreground">
-          Already paid: <span className="font-figure">{paidList}</span>.{" "}
-          {start.byPayback
-            ? "This split can't be cleared while a payback counts on it."
-            : "To clear this split, first reopen it on Who owes you."}
-        </p>
-      )}
-      <div className="flex gap-2 pt-1">
+      {/* Always in view, however many people make the box scroll. */}
+      <div className="sticky -bottom-3 -mx-3 -mb-3 flex gap-2 border-t bg-popover p-3">
         {canClear && (
           <Button
             variant="ghost"

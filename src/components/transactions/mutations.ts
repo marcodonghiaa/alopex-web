@@ -259,7 +259,8 @@ export function useSplitMutation(queryClient: QueryClient, monthKey: string) {
       // Money in shared with one person (a refund): the names on the payment say it all, and a
       // payback only takes it off what they owe while no amounts are saved on it.
       const onPayment =
-        !split || (tx.credit_debit_indicator === "CRDT" && split.shares.length === 1);
+        !split ||
+        (tx.credit_debit_indicator === "CRDT" && split.shares.length === 1 && !split.partPaid);
       const { error } = await (!onPayment
         ? supabase.rpc("save_split", {
             p_account: tx.account_uid!,

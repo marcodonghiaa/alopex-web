@@ -36,6 +36,8 @@ export interface Share {
 
 /** How a payment is divided: your part, and what each named person owes. */
 export interface SplitParts {
+  /** Something on it was already paid, so it has saved amounts that must stay. */
+  partPaid?: boolean;
   mine: number;
   shares: Array<Share>;
 }
@@ -270,15 +272,18 @@ export interface BillSplit extends SplitParts {
   fromSplitwise: boolean;
 }
 
-/** A name written twice is one person, as the database counts them. */
-const uniqueNames = (owedBy: string | null) =>
-  [
-    ...new Map(
-      parseNames(owedBy)
-        .map((n) => [personKey(n), n] as const)
-        .reverse(),
-    ).values(),
-  ].reverse();
+/** An old split has names only: everyone owes the same part, and a name written twice owes both. */
+function oldShares(total: number, owedBy: string | null): Array<Share> {
+  const shares = new Map<string, Share>();
+  for (const { person, amount } of shareOut(total, parseNames(owedBy))) {
+    const same = shares.get(personKey(person));
+    shares.set(personKey(person), {
+      person: same?.person ?? person,
+      amount: (cents(same?.amount ?? 0) + cents(amount)) / 100,
+    });
+  }
+  return [...shares.values()];
+}
 
 export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit> {
   const account = tx.account_uid!;
@@ -312,8 +317,7 @@ export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit
       paid.set(u.person_key, (cents(paid.get(u.person_key) ?? 0) + cents(u.amount ?? 0)) / 100);
   return {
     mine,
-    // An old split has names only: everyone owes the same part.
-    shares: saved.data?.length ? saved.data : shareOut(full - mine, uniqueNames(owed_by)),
+    shares: saved.data?.length ? saved.data : oldShares(full - mine, owed_by),
     paid,
     byPayback: settled_by_ref != null || (uses.data ?? []).some((u) => u.kind !== "by_hand"),
     settled: Boolean(owed_settled) && !saved.data?.length,

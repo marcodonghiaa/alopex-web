@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render as rtlRender, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render as rtlRender,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { queryWrapper } from "@/test/query-wrapper";
 import type { TransactionRow } from "@/lib/transactions";
@@ -13,6 +21,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 import { createFakeClient } from "@/lib/demo/fake-client";
+import { useSplitMutation } from "./mutations";
 import { SplitEditor } from "./split-editor";
 
 let client: ReturnType<typeof createFakeClient>;
@@ -134,6 +143,14 @@ describe("SplitEditor", () => {
     await click("Ben");
     expect(button("Ben")).toHaveAttribute("aria-pressed", "false");
     expect(box("Anna")).toHaveValue("30");
+  });
+
+  it("replaces an amount when you step into its box and type", async () => {
+    await show(tx());
+    await click("Anna");
+    box("Your part").focus();
+    await userEvent.keyboard("25");
+    expect(box("Your part")).toHaveValue("25");
   });
 
   it("lets your part be nothing", async () => {
@@ -338,17 +355,35 @@ describe("SplitEditor on a payment that is already split", () => {
     expect(screen.queryByText(/Reopen/)).toBeNull();
   });
 
-  // The database counts a name written twice as one person.
-  it("shows a name written twice on an old split once", async () => {
+  // The database gives each written name a part, then adds up the same person's.
+  // fails_when=saving an untouched old split changes what people owe
+  it("shows a name written twice on an old split once, with both parts", async () => {
     await show(await splitTx({ owed_by: "Anna, anna, Ben" }));
-    expect(box("Anna")).toHaveValue("30");
-    expect(box("Ben")).toHaveValue("30");
+    expect(box("Anna")).toHaveValue("40");
+    expect(box("Ben")).toHaveValue("20");
     expect(button("Save")).toBeEnabled();
   });
 
   it("asks who gets the rest of money in", async () => {
     await show(tx({ credit_debit_indicator: "CRDT" }));
     expect(screen.getByRole("status")).toHaveTextContent("Add who gets the rest.");
+  });
+
+  // protects=changing a refund someone already took part of; fails_when=it is saved on the payment,
+  // which the database refuses once something is paid
+  it("saves a part-settled refund as shares", async () => {
+    const row = await splitTx({ owed_by: "Nora", credit_debit_indicator: "CRDT" });
+    await client.rpc("settle_share", { ...bill, p_person: "Nora", p_amount: 15 });
+    const save = renderHook(() => useSplitMutation(new QueryClient(), "2026-10"), {
+      wrapper: queryWrapper(),
+    }).result;
+    const onSave = await show(row);
+    await type("Your part", "10");
+    await type("Nora", "70");
+    await click("Save");
+    await act(() => save.current.mutateAsync({ tx: row, split: onSave.mock.calls[0]![0] }));
+    const { data } = await client.from("person_shares").select("*").eq("entry_reference", "r1");
+    expect(data).toMatchObject([{ person: "Nora", owed: 70, paid: 15, open: 55 }]);
   });
 
   it("sends a settled old split and a Splitwise one elsewhere", async () => {
