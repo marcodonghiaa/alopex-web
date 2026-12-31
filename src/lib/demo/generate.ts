@@ -12,6 +12,7 @@ import {
   pick,
   price,
   rngFor,
+  usdRate,
   round2,
   stamp,
   sum,
@@ -92,7 +93,6 @@ const SPLIT_EXPENSES: ReadonlyArray<readonly [string, string]> = [
   ["Movie night", "Entertainment"],
 ];
 
-const usdRate = (n: number) => round2(0.92 + 0.02 * Math.sin(n / 11));
 const gbpRate = (n: number) => round2(1.16 + 0.015 * Math.sin(n / 13 + 1));
 
 export function generateDemoData(now: Date = new Date()): DemoDb {

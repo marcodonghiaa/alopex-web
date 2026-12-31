@@ -7,6 +7,7 @@ import {
   monthStart,
   pick,
   rngFor,
+  usdRate,
   round2,
   stamp,
   type DemoDb,
@@ -343,6 +344,48 @@ export function dailyTransactions(n: number, todayNum: number): Array<Tx> {
         owed_by: "Anna, Ben, Carla",
         category: "Dine Out",
         creditor_name: "Osteria Demo",
+      }),
+    );
+  // Paybacks to record by hand ("This is a payback"). A bill in dollars whose payback came in euros,
+  // a little under today's rate: Alopex asks "Did Sara pay in full?".
+  if (n === todayNum - 20)
+    out.push(
+      tx({
+        entry_reference: `demo-${date}-diner`,
+        booking_date: date,
+        amount: 60,
+        currency: "USD",
+        personal_amount: 20,
+        owed_by: "Sara",
+        category: "Dine Out",
+        creditor_name: "Brooklyn Diner Demo",
+      }),
+    );
+  if (n === todayNum - 4)
+    out.push(
+      tx({
+        entry_reference: `demo-${date}-sara-pays`,
+        booking_date: date,
+        amount: round2(40 * usdRate(n) - 0.6),
+        category: "Income",
+        debtor_name: "SARA CONTI",
+        credit_debit_indicator: "CRDT",
+        flow_type: "income",
+        remittance_info: "Diner",
+      }),
+    );
+  // And one that was wrongly marked as a transfer, of a little more than Carla owes.
+  if (n === todayNum - 3)
+    out.push(
+      tx({
+        entry_reference: `demo-${date}-carla-pays`,
+        booking_date: date,
+        amount: 25,
+        category: "Transfer",
+        debtor_name: "CARLA NERI",
+        credit_debit_indicator: "CRDT",
+        flow_type: "transfer",
+        flow_source: "user",
       }),
     );
   // Today's card payment the bank hasn't booked yet: shown as Pending until it does.

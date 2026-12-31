@@ -460,9 +460,7 @@ describe("notPaybackReason", () => {
     ["a sold investment", { credit_answer: "sold_investment" }, /sold/],
     ["a broker file", { flow_source: "broker" }, /CSV/],
     ["no amount", { amount: 0 }, /amount/],
-  ])("refuses %s", (_what, over, text) =>
-    expect(notPaybackReason(paymentIn(over))).toMatch(text),
-  );
+  ])("refuses %s", (_what, over, text) => expect(notPaybackReason(paymentIn(over))).toMatch(text));
 });
 
 const share = (over: Partial<PaybackShare> = {}): PaybackShare => ({
@@ -597,7 +595,10 @@ describe("undoChanges", () => {
       undoChanges(
         paymentIn({ payback_contact: "Anna" }),
         [],
-        [bill("Bar", { settled_by_ref: "p1" }), bill("Shop", { settled_by_ref: "p1", credit_debit_indicator: "CRDT" })],
+        [
+          bill("Bar", { settled_by_ref: "p1" }),
+          bill("Shop", { settled_by_ref: "p1", credit_debit_indicator: "CRDT" }),
+        ],
         now,
       ).slice(0, 2),
     ).toEqual([
@@ -610,13 +611,28 @@ describe("undoChanges", () => {
     const lines = undoChanges(
       paymentIn({ payback_contact: "Anna" }),
       [
-        use("splitwise", { bill_ref: null, amount: null, payback_amount: 12, payback_currency: "EUR" }),
-        use("extra", { bill_ref: null, amount: null, payback_amount: 3, payback_currency: "EUR" }),
+        use("splitwise", {
+          bill_ref: null,
+          amount: null,
+          payback_amount: 12,
+          payback_currency: "EUR",
+        }),
+        use("extra", { amount: 3, payback_amount: 3, payback_currency: "EUR" }),
+        use("dismissed", {
+          bill_ref: null,
+          amount: null,
+          payback_amount: 1,
+          payback_currency: "EUR",
+        }),
       ],
-      [],
+      [bill("Bar")],
+      now,
     );
-    expect(lines[0]).toBe("€12.00 no longer counts toward Splitwise.");
-    expect(lines[1]).toBe("€3.00 is no longer counted as extra money.");
+    expect(lines).toEqual([
+      "€12.00 no longer counts toward Splitwise.",
+      "Bar, 1 Nov: your part goes back up by €3.00.",
+      "The payment counts as income again.",
+    ]);
   });
 
   it.each<[Partial<PaymentIn>, string]>([

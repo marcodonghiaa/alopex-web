@@ -427,11 +427,11 @@ export function paybackPlan(total: number, currency: string, picked: Array<Picke
   const placed = used.reduce((sum, p) => sum + cents(p.amount ?? 0), 0);
   const extra = cents(total) - placed;
   let problem: string | null = null;
-  if (used.some((p) => p.amount === null || p.amount < 0)) problem = "Enter an amount for each bill.";
+  if (used.some((p) => p.amount === null || p.amount < 0))
+    problem = "Enter an amount for each bill.";
   else if (used.some((p) => cents(p.amount!) > cents(p.share.open_value)))
     problem = "That is more than is still open on the bill.";
-  else if (extra < 0)
-    problem = `That is ${money(-extra / 100, currency)} more than this payment.`;
+  else if (extra < 0) problem = `That is ${money(-extra / 100, currency)} more than this payment.`;
 
   // Bills in another currency paid in part; else, with money left over, the last bill paid.
   const foreign = (p: PickedShare) => p.share.currency !== currency;
@@ -506,39 +506,41 @@ export function undoChanges(
   bills: Array<PaybackBill>,
   now: Date = new Date(),
 ): Array<string> {
-  if (payment.payback_contact === "")
-    return ["Alopex can ask again if this payment is a payback."];
+  if (payment.payback_contact === "") return ["Alopex can ask again if this payment is a payback."];
   const name = payment.payback_contact ?? "";
   const billOf = new Map(bills.map((b) => [txId(b), b]));
+  const describe = (id: string) => {
+    const b = billOf.get(id);
+    return {
+      what: b
+        ? `${cleanMerchantName(b.creditor_name) ?? "Bill"}, ${formatBookingDateShort(b.booking_date, now)}`
+        : "A bill",
+      currency: b?.currency ?? payment.currency,
+      refund: b?.credit_debit_indicator === "CRDT",
+    };
+  };
   const reopens = new Map<string, number>();
   const placed: Array<string> = [];
   for (const u of uses) {
-    if (u.bill_ref !== null) {
-      const id = txId({ account_uid: u.bill_account, entry_reference: u.bill_ref });
-      reopens.set(id, (reopens.get(id) ?? 0) + cents(u.amount ?? 0));
-      continue;
+    if (u.kind === "splitwise") {
+      const amount = money(u.payback_amount ?? 0, u.payback_currency ?? payment.currency);
+      placed.push(`${amount} no longer counts toward Splitwise.`);
     }
-    const amount = money(
-      u.payback_amount ?? u.amount ?? 0,
-      u.payback_currency ?? payment.currency,
-    );
-    placed.push(
-      u.kind === "splitwise"
-        ? `${amount} no longer counts toward Splitwise.`
-        : `${amount} is no longer counted as extra money.`,
-    );
+    if (u.bill_ref === null) continue;
+    const id = txId({ account_uid: u.bill_account, entry_reference: u.bill_ref });
+    if (u.kind === "extra") {
+      const { what, currency } = describe(id);
+      placed.push(`${what}: your part goes back up by ${money(u.amount ?? 0, currency)}.`);
+    } else reopens.set(id, (reopens.get(id) ?? 0) + cents(u.amount ?? 0));
   }
   // Bills settled whole, from before amounts per person: all that was not yours opens again.
   for (const b of bills)
     if (b.settled_by_ref !== null && !reopens.has(txId(b)))
       reopens.set(txId(b), cents(b.amount) - cents(b.personal_amount ?? 0));
   const lines = [...reopens].map(([id, amount]) => {
-    const b = billOf.get(id);
-    const what = b
-      ? `${cleanMerchantName(b.creditor_name) ?? "Bill"}, ${formatBookingDateShort(b.booking_date, now)}`
-      : "A bill";
-    const sum = money(amount / 100, b?.currency ?? payment.currency);
-    return b?.credit_debit_indicator === "CRDT"
+    const { what, currency, refund } = describe(id);
+    const sum = money(amount / 100, currency);
+    return refund
       ? `${what}: you owe ${name} ${sum} again.`
       : `${what}: ${name} owes you ${sum} again.`;
   });

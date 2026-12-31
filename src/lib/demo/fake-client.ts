@@ -2,6 +2,7 @@ import { addDays, formatISODate } from "@/lib/date";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { DEMO_USER_ID, PERIOD_DAYS, generateDemoData, type DemoDb } from "./generate";
+import { applyPayback, markPayback, previewPayback } from "./payback";
 import { CREDIT_ANSWERS, answeredCredit, canAnswer, flowAfterUndo, handEdit } from "./credits";
 import type { Tx } from "./helpers";
 import { demoHoldingPerformance } from "./performance";
@@ -214,6 +215,7 @@ export const payerKey = (name: string | null): string | null =>
 const paybackEligible = (t: Row): boolean =>
   t["credit_debit_indicator"] === "CRDT" &&
   !t["deleted_at"] &&
+  !t["pending"] &&
   Number(t["amount"]) > 0 &&
   ["income", "uncounted"].includes(String(t["flow_type"] ?? "income")) &&
   t["import_batch_id"] == null &&
@@ -758,9 +760,7 @@ class Store {
       this.db["payer_links"] = links.filter((l) => l["payer_key"] !== key);
       return { data: { settled: [], settled_eur: 0, left_eur: null, linked: false }, error: null };
     }
-    credit["payback_contact"] = contact;
-    credit["flow_type"] = "transfer";
-    credit["flow_source"] = "user";
+    markPayback(credit as unknown as Tx, contact);
     let left = credit["currency"] === "EUR" ? Number(credit["amount"]) : null;
     let settledEur = 0;
     const settled: Array<string> = [];
@@ -849,21 +849,7 @@ class Store {
         settled.length = 0;
       }
     }
-    let linked = false;
-    const key = payerKey(payerNameOf(credit));
-    if (args["p_remember"] !== false && key) {
-      const links = (this.db["payer_links"] ??= []);
-      const hit = links.find((l) => l["payer_key"] === key);
-      linked = !hit || hit["contact"] !== contact;
-      if (!hit)
-        links.push({
-          user_id: DEMO_USER_ID,
-          payer_key: key,
-          contact,
-          created_at: this.now.toISOString(),
-        });
-      else hit["contact"] = contact;
-    }
+    const linked = args["p_remember"] !== false && this.linkPayer(credit, contact);
     this.refresh();
     return {
       data: {
@@ -874,6 +860,37 @@ class Store {
       },
       error: null,
     };
+  }
+  /** Mirror of link_payer: whether this payer now belongs to somebody new. */
+  private linkPayer(credit: Row, contact: string): boolean {
+    const key = payerKey(payerNameOf(credit));
+    if (!key) return false;
+    const links = (this.db["payer_links"] ??= []);
+    const hit = links.find((l) => l["payer_key"] === key);
+    const linked = !hit || hit["contact"] !== contact;
+    if (!hit)
+      links.push({
+        user_id: DEMO_USER_ID,
+        payer_key: key,
+        contact,
+        created_at: this.now.toISOString(),
+      });
+    else hit["contact"] = contact;
+    return linked;
+  }
+  /** Mirror of apply_payback: the rules are in payback.ts. */
+  applyPayback(args: Record<string, unknown>) {
+    const db = this.db as unknown as DemoDb;
+    const result = applyPayback(db, args);
+    if (result.error) return result;
+    const credit = db.transactions.find(
+      (t) => t.account_uid === args["p_account"] && t.entry_reference === args["p_ref"],
+    )!;
+    const linked =
+      args["p_remember"] !== false &&
+      this.linkPayer(credit as unknown as Row, credit.payback_contact!);
+    this.refresh();
+    return { data: { ...result.data, linked }, error: null };
   }
   /** Mirror of settle_splits: all of the bills, or none when one is no longer open. */
   settleSplits(args: Record<string, unknown>) {
@@ -933,6 +950,8 @@ class Store {
       Object.assign(credit, flowAfterUndo(credit as unknown as Tx));
     }
     credit["payback_contact"] = null;
+    credit["payback_prior_flow"] = null;
+    credit["payback_prior_source"] = null;
     credit["dismissed_link_contact"] = null;
     const key = payerKey(payerNameOf(credit));
     const links = this.db["payer_links"] ?? [];
@@ -1367,92 +1386,104 @@ export function createFakeClient(now: Date = new Date()): SupabaseClient<Databas
             ? store.paybackCandidates(args["p_days"])
             : fn === "record_payback"
               ? store.recordPayback(args)
-              : fn === "undo_payback"
-                ? store.undoPayback(args)
-                : fn === "answer_credits"
-                  ? store.answerCredits(args)
-                  : fn === "holding_performance_days"
-                    ? {
-                        data: Object.fromEntries(
-                          ((args["p_days"] as Array<string> | undefined) ?? []).map((day) => [
-                            day,
-                            demoHoldingPerformance(store.db, day),
-                          ]),
-                        ),
-                        error: null,
-                      }
-                    : fn === "holding_performance"
-                      ? {
-                          data: demoHoldingPerformance(
-                            store.db,
-                            args["p_from"] as string | undefined,
-                          ),
-                          error: null,
-                        }
-                      : fn === "rename_merchant"
+              : fn === "preview_payback"
+                ? previewPayback(store.db as unknown as DemoDb, args)
+                : fn === "apply_payback"
+                  ? store.applyPayback(args)
+                  : fn === "undo_payback"
+                    ? store.undoPayback(args)
+                    : fn === "answer_credits"
+                      ? store.answerCredits(args)
+                      : fn === "holding_performance_days"
                         ? {
-                            data: store.renameMerchant(
-                              args["p_entry_reference"] as string,
-                              args["p_account_uid"],
-                              (args["p_name"] as string | null) ?? null,
-                              args["p_only_this"] === true,
+                            data: Object.fromEntries(
+                              ((args["p_days"] as Array<string> | undefined) ?? []).map((day) => [
+                                day,
+                                demoHoldingPerformance(store.db, day),
+                              ]),
                             ),
                             error: null,
                           }
-                        : fn === "resolve_transfer_pair"
-                          ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
-                          : fn === "stream_action"
-                            ? store.streamAction(
-                                args["p_stream"],
-                                args["p_action"],
-                                args["p_args"] as Row,
-                              )
-                            : fn === "add_manual_transaction"
-                              ? store.addManualTransaction(args)
-                              : fn === "set_account_type"
-                                ? store.setAccountType(args["p_account"], args["p_type"] ?? null)
-                                : fn === "add_manual_debt"
-                                  ? store.addManualDebt(args)
-                                  : fn === "set_manual_balance"
-                                    ? store.setManualBalance(args["p_account"], args["p_amount"])
-                                    : fn === "delete_manual_debt"
-                                      ? store.deleteManualDebt(args["p_account"])
-                                      : fn === "set_holding_quantity"
-                                        ? {
-                                            data: store.setHoldingQuantity(
-                                              args["p_kind"],
-                                              args["p_key"],
-                                              args["p_quantity"],
-                                              args["p_source"],
-                                            ),
-                                            error: null,
-                                          }
-                                        : fn === "delete_holding"
-                                          ? {
-                                              data: store.deleteHolding(
-                                                args["p_kind"],
-                                                args["p_key"],
-                                                args["p_source"],
-                                              ),
-                                              error: null,
-                                            }
-                                          : fn === "my_transaction_tags"
+                        : fn === "holding_performance"
+                          ? {
+                              data: demoHoldingPerformance(
+                                store.db,
+                                args["p_from"] as string | undefined,
+                              ),
+                              error: null,
+                            }
+                          : fn === "rename_merchant"
+                            ? {
+                                data: store.renameMerchant(
+                                  args["p_entry_reference"] as string,
+                                  args["p_account_uid"],
+                                  (args["p_name"] as string | null) ?? null,
+                                  args["p_only_this"] === true,
+                                ),
+                                error: null,
+                              }
+                            : fn === "resolve_transfer_pair"
+                              ? store.resolveTransferPair(args["p_pair"], args["p_keep"] === true)
+                              : fn === "stream_action"
+                                ? store.streamAction(
+                                    args["p_stream"],
+                                    args["p_action"],
+                                    args["p_args"] as Row,
+                                  )
+                                : fn === "add_manual_transaction"
+                                  ? store.addManualTransaction(args)
+                                  : fn === "set_account_type"
+                                    ? store.setAccountType(
+                                        args["p_account"],
+                                        args["p_type"] ?? null,
+                                      )
+                                    : fn === "add_manual_debt"
+                                      ? store.addManualDebt(args)
+                                      : fn === "set_manual_balance"
+                                        ? store.setManualBalance(
+                                            args["p_account"],
+                                            args["p_amount"],
+                                          )
+                                        : fn === "delete_manual_debt"
+                                          ? store.deleteManualDebt(args["p_account"])
+                                          : fn === "set_holding_quantity"
                                             ? {
-                                                data: demoTagCounts(store.db["transactions"] ?? []),
+                                                data: store.setHoldingQuantity(
+                                                  args["p_kind"],
+                                                  args["p_key"],
+                                                  args["p_quantity"],
+                                                  args["p_source"],
+                                                ),
                                                 error: null,
                                               }
-                                            : fn === "get_splitwise_connection"
+                                            : fn === "delete_holding"
                                               ? {
-                                                  data: [demoSplitwiseConnection(now)],
+                                                  data: store.deleteHolding(
+                                                    args["p_kind"],
+                                                    args["p_key"],
+                                                    args["p_source"],
+                                                  ),
                                                   error: null,
                                                 }
-                                              : fn === "settle_splits"
-                                                ? store.settleSplits(args)
-                                                : fn === "save_split"
-                                                  ? store.changeShares(saveSplit, args)
-                                                  : fn === "settle_share"
-                                                    ? store.changeShares(settleShare, args)
-                                                    : { data: null, error: DISABLED },
+                                              : fn === "my_transaction_tags"
+                                                ? {
+                                                    data: demoTagCounts(
+                                                      store.db["transactions"] ?? [],
+                                                    ),
+                                                    error: null,
+                                                  }
+                                                : fn === "get_splitwise_connection"
+                                                  ? {
+                                                      data: [demoSplitwiseConnection(now)],
+                                                      error: null,
+                                                    }
+                                                  : fn === "settle_splits"
+                                                    ? store.settleSplits(args)
+                                                    : fn === "save_split"
+                                                      ? store.changeShares(saveSplit, args)
+                                                      : fn === "settle_share"
+                                                        ? store.changeShares(settleShare, args)
+                                                        : { data: null, error: DISABLED },
     functions: {
       invoke: async (name: string, opts?: { body?: Record<string, unknown> }) =>
         name === "add-holding"
