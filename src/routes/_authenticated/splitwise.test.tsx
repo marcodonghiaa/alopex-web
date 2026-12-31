@@ -612,6 +612,81 @@ describe("Who owes you", () => {
   });
 });
 
+describe("Settling a split bill", () => {
+  const openPage = async () => {
+    const success = vi.spyOn(toast, "success");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    const summary = async (name: string) =>
+      (await screen.findAllByText(name)).map((el) => el.closest("summary")).find(Boolean)!;
+    const person = async (name: string) => {
+      const row = await summary(name);
+      if (!row.closest("details")!.open) await userEvent.click(row);
+      return row.closest("li")!;
+    };
+    const lastToast = () =>
+      success.mock.calls.at(-1) as unknown as [string, { action?: { onClick: () => void } }];
+    return { person, lastToast, success };
+  };
+  afterEach(() => vi.restoreAllMocks());
+  const settle = async (item: HTMLElement, bill: RegExp, amount?: string) => {
+    await userEvent.click(within(item).getAllByRole("button", { name: bill })[0]!);
+    const box = within(item).getByRole("textbox");
+    if (amount) {
+      await userEvent.clear(box);
+      await userEvent.type(box, amount);
+    }
+    await userEvent.click(within(item).getByRole("button", { name: "Settle" }));
+  };
+
+  // protects=the plan's €5 open after €15; fails_when=the page shows the whole share as owed
+  it("shows €5 open after €15 of €20, and offers no Undo that would remove the €15 too", async () => {
+    const { person, lastToast } = await openPage();
+    const anna = await person("Anna");
+    expect(anna).toHaveTextContent("€15.00 of €20.00 paid");
+    await settle(anna, /^Settle: Osteria Demo, .*€5\.00$/, "3");
+    await waitFor(() => expect(lastToast()?.[0]).toBe("Settled €3.00 with Anna"));
+    expect(lastToast()[1].action).toBeUndefined();
+    await waitFor(() => expect(anna).toHaveTextContent("€18.00 of €20.00 paid"));
+    // Ben's share is his own.
+    expect(await person("Ben")).toHaveTextContent("€20.00");
+  });
+
+  it("Undo opens a bill again, unless more was settled on it since", async () => {
+    const error = vi.spyOn(toast, "error");
+    const { person, lastToast, success } = await openPage();
+    const giulia = await person("Giulia");
+    const bills = () => within(giulia).getAllByRole("button", { name: /^Settle: / }).length;
+    const before = bills();
+    await settle(giulia, /^Settle: /, "1");
+    await waitFor(() => expect(lastToast()?.[0]).toBe("Settled €1.00 with Giulia"));
+    const undo = lastToast()[1].action!;
+    expect(giulia).toHaveTextContent("€1.00 of");
+    await settle(giulia, /^Settle: /);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(bills()).toBe(before - 1));
+    undo.onClick();
+    expect(error).toHaveBeenCalledWith(
+      "More was settled on this bill since then",
+      expect.anything(),
+    );
+    expect(bills()).toBe(before - 1);
+    // Another bill, nothing else on it: its Undo works.
+    await settle(giulia, /^Settle: /);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(within(giulia).queryAllByRole("button", { name: /^Settle: / })).toHaveLength(
+        before - 2,
+      ),
+    );
+    lastToast()[1].action!.onClick();
+    await waitFor(() => expect(bills()).toBe(before - 1));
+  });
+});
+
 // protects=the demo shows the sync as it looks connected, under a made-up name, with its To link
 // list, and nothing can be sent; fails_when=a real name shows or an action is enabled in the demo
 describe("Splitwise sync in the demo", () => {

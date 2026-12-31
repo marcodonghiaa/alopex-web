@@ -23,6 +23,7 @@ import { OwedView } from "@/components/splitwise/owed-view";
 import { LastImportRow } from "@/components/splitwise/last-import-row";
 import {
   useRecordPaybackMutation,
+  useSettleShareMutation,
   useSettleSplitMutation,
   useUndoPaybackMutation,
 } from "@/components/transactions/mutations";
@@ -39,9 +40,17 @@ import {
   type PaybackCandidate,
   type PaybackSuggestion,
 } from "@/lib/payback";
-import { txId } from "@/lib/transactions";
+import { txId, type TxKey } from "@/lib/transactions";
 import { toast } from "sonner";
-import { fetchSplits, money, netOwed, peopleFrom, type SplitRow } from "@/lib/splits";
+import {
+  fetchSplits,
+  handPayments,
+  money,
+  netOwed,
+  NO_NAME,
+  peopleFrom,
+  type SplitRow,
+} from "@/lib/splits";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -80,6 +89,7 @@ function SplitwisePage() {
   const queryClient = useQueryClient();
   const splits = useQuery({ queryKey: ["splits"], queryFn: fetchSplits, staleTime: 60_000 });
   const settle = useSettleSplitMutation(queryClient);
+  const settleShare = useSettleShareMutation(queryClient);
   const connection = useSplitwiseConnection().data;
   const connected = connection?.connected === true;
   const source = balancesSource(connection, groups.length > 0);
@@ -248,17 +258,40 @@ function SplitwisePage() {
     });
   };
 
+  // Undo opens the bills again, which removes everything settled by hand on them. So it is offered
+  // only when that is just what was settled now (`payments` of them), and checked again on the tap.
+  const settledToast = (message: string, bills: Array<TxKey>, payments: number) => {
+    const onlyThis = () =>
+      handPayments(queryClient.getQueryData<Array<SplitRow>>(["splits"]) ?? [], bills).count <=
+      payments;
+    const undoSettle = () => {
+      if (onlyThis()) settle.mutate({ txs: bills, settled: false });
+      else
+        toast.error("More was settled on this bill since then", {
+          description: "Use Reopen bill: it says what else that removes.",
+        });
+    };
+    toast.success(message, {
+      duration: 10_000,
+      ...(onlyThis() && { action: { label: "Undo", onClick: undoSettle } }),
+    });
+  };
+  const settleOne = (row: SplitRow, amount?: number) =>
+    settleShare.mutate({
+      row,
+      ...(amount !== undefined && { amount }),
+      announce: () =>
+        settledToast(
+          `Settled ${money(amount ?? row.open, row.currency)}${row.person === NO_NAME ? "" : ` with ${row.person}`}`,
+          [row],
+          1,
+        ),
+    });
   const settleAll = (name: string, rows: Array<SplitRow>) =>
     settle.mutate({
       txs: rows,
       settled: true,
-      announce: () =>
-        toast.success(`Settled ${rows.length} bills with ${name}`, {
-          action: {
-            label: "Undo",
-            onClick: () => settle.mutate({ txs: rows, settled: false }),
-          },
-        }),
+      announce: () => settledToast(`Settled ${rows.length} bills with ${name}`, rows, rows.length),
     });
 
   const loading = (label: string) => (
@@ -349,7 +382,8 @@ function SplitwisePage() {
       ) : (
         <OwedView
           rows={splits.data}
-          onToggleSettled={(row, settled) => settle.mutate({ txs: [row], settled })}
+          onSettle={settleOne}
+          onReopen={(row) => settle.mutate({ txs: [row], settled: false })}
           onSettleAll={settleAll}
         />
       )}

@@ -1307,6 +1307,25 @@ export type Database = {
       };
     };
     Views: {
+      person_shares: {
+        Row: {
+          account_uid: string | null;
+          booking_date: string | null;
+          currency: string | null;
+          entry_reference: string | null;
+          open: number | null;
+          open_eur: number | null;
+          owed: number | null;
+          owed_eur: number | null;
+          paid: number | null;
+          paid_eur: number | null;
+          person: string | null;
+          person_key: string | null;
+          position: number | null;
+          user_id: string | null;
+        };
+        Relationships: [];
+      };
       v_bank_accounts_latest: {
         Row: {
           amount: number | null;
@@ -1639,6 +1658,14 @@ export type Database = {
       record_payback: {
         Args: { p_account: string; p_ref: string; p_contact: string; p_remember?: boolean };
         Returns: Json;
+      };
+      save_split: {
+        Args: { p_account: string; p_ref: string; p_mine: number; p_shares: Json };
+        Returns: undefined;
+      };
+      settle_share: {
+        Args: { p_account: string; p_ref: string; p_person: string; p_amount?: number };
+        Returns: undefined;
       };
       settle_splits: {
         Args: { p_rows: Json; p_settled: boolean };

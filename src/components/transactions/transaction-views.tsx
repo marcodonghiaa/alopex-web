@@ -33,6 +33,7 @@ import {
 } from "@/lib/transactions";
 import { NameEditor } from "./name-editor";
 import { CategoryPicker, TypePicker } from "./pickers";
+import type { SplitParts } from "@/lib/splits";
 import { SplitEditor } from "./split-editor";
 import { WorthItPrompt } from "./worth-it";
 import { AmountEditor } from "./amount-editor";
@@ -53,7 +54,7 @@ export interface TransactionViewProps {
   onToggleSelect: () => void;
   onAnswerWorthIt: (worthIt: "yes" | "no") => void;
   savingSplit: boolean;
-  onSaveSplit: (personalAmount: number | null, owedBy: string | null) => void;
+  onSaveSplit: (split: SplitParts | null) => void;
   /** Names used on past splits, offered as pills in the split editor. */
   splitContacts?: Array<string>;
   /** onlyThis: rename just this row, not every one from its merchant. */
