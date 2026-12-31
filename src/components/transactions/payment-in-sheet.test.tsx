@@ -373,6 +373,22 @@ describe("Which bills it paid", () => {
     expect(screen.queryByText("Couldn't undo")).toBeNull();
   });
 
+  it("a double click on Undo in the message undoes once", async () => {
+    await seed(bill("a", "Bar"), credit(20));
+    const rpc = vi.spyOn(c, "rpc");
+    await pickNora();
+    await press("Save payback");
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    act(() => {
+      undo.click();
+      undo.click();
+    });
+    await waitFor(async () => expect(await open("a")).toBe(20));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(rpc.mock.calls.filter(([fn]) => String(fn) === "undo_payback")).toHaveLength(1);
+    expect(screen.queryByText("Couldn't undo")).toBeNull();
+  });
+
   it("lets you press Undo again after it failed", async () => {
     await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
     const real = c.rpc.bind(c) as unknown as (f: string, a?: unknown) => Promise<unknown>;

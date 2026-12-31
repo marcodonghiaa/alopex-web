@@ -7,7 +7,12 @@ import { paybackMessage } from "@/lib/payback";
 import { money } from "@/lib/splits";
 import type { TxKey } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
-import { paybackToastId, useRecordPaybackMutation, useUndoPaybackMutation } from "./mutations";
+import {
+  paybackToastId,
+  undoAction,
+  useRecordPaybackMutation,
+  useUndoPaybackMutation,
+} from "./mutations";
 
 /** Asks who paid you back, among the people who owe you, and records it for one payment. */
 export function PaybackForm({
@@ -70,10 +75,9 @@ export function PaybackForm({
                 {
                   id: paybackToastId(payment),
                   duration: 10_000,
-                  action: {
-                    label: "Undo",
-                    onClick: () => undo.mutate({ payment, forget: result.linked, transferAnswer }),
-                  },
+                  action: undoAction(() =>
+                    undo.mutate({ payment, forget: result.linked, transferAnswer }),
+                  ),
                 },
               );
             },

@@ -127,8 +127,11 @@ describe("Who owes you", () => {
   it.each([
     ["Yes, it's Giulia", "Giulia"],
     ["Not a payback", ""],
-  ])("a double click on %s answers once", async (name, contact) => {
+  ])("a double click on %s answers once, and on Undo undoes once", async (name, contact) => {
     const { supabase } = await import("@/integrations/supabase/client");
+    const { toast } = await import("sonner");
+    const success = vi.spyOn(toast, "success");
+    const failed = vi.spyOn(toast, "error");
     const rpc = vi.spyOn(supabase, "rpc");
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -146,6 +149,16 @@ describe("Who owes you", () => {
     const answers = rpc.mock.calls.filter(([fn]) => String(fn) === "record_payback");
     expect(answers).toHaveLength(1);
     if (contact) expect(answers[0]![1]).toMatchObject({ p_contact: contact });
+
+    const opts = success.mock.calls.at(-1)?.[1] as unknown as { action: { onClick: () => void } };
+    opts.action.onClick();
+    opts.action.onClick();
+    await within(section).findAllByRole("button", { name });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(rpc.mock.calls.filter(([fn]) => String(fn) === "undo_payback")).toHaveLength(1);
+    expect(failed).not.toHaveBeenCalled();
+    success.mockRestore();
+    failed.mockRestore();
     rpc.mockRestore();
   });
 

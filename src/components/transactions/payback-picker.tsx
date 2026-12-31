@@ -29,6 +29,7 @@ import { formatBookingDateShort, txId } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
 import {
   paybackToastId,
+  undoAction,
   useApplyPaybackMutation,
   useSplitMutation,
   useUndoPaybackMutation,
@@ -370,10 +371,7 @@ function BillsForm({
             {
               id: paybackToastId(payment),
               duration: 10_000,
-              action: {
-                label: "Undo",
-                onClick: () => undo.mutate({ payment, forget: result.linked }),
-              },
+              action: undoAction(() => undo.mutate({ payment, forget: result.linked })),
             },
           );
           onSaved();

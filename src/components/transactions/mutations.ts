@@ -828,6 +828,22 @@ export function useDismissPaybackMutation(queryClient: QueryClient) {
 /** Names the "marked as paid back" message, so undoing from the list can take it away. */
 export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
 
+/**
+ * The Undo button of a payback message. The message is still there for a moment after a click, so a
+ * double click would undo twice, and the second one fail: "Payment not found".
+ */
+export function undoAction(undo: () => void): { label: string; onClick: () => void } {
+  let used = false;
+  return {
+    label: "Undo",
+    onClick: () => {
+      if (used) return;
+      used = true;
+      undo();
+    },
+  };
+}
+
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
   type Vars = { payment: TxKey; forget: boolean; transferAnswer?: string | undefined };

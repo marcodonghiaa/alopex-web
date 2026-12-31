@@ -26,6 +26,7 @@ import {
   useSettleShareMutation,
   useSettleSplitMutation,
   useUndoPaybackMutation,
+  undoAction,
 } from "@/components/transactions/mutations";
 import { MoneyToPlaceCards } from "@/components/splitwise/money-to-place";
 import { fetchMoneyToPlace, UNPLACED_KEY } from "@/lib/not-placed";
@@ -253,10 +254,7 @@ function SplitwisePage() {
           paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
           {
             duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => undoPayback.mutate({ payment, forget: result.linked }),
-            },
+            action: undoAction(() => undoPayback.mutate({ payment, forget: result.linked })),
           },
         ),
     });
@@ -269,10 +267,7 @@ function SplitwisePage() {
         toast.success(dismissMessage(s.debtor.name, s.reason === "linked"), {
           // Its only Undo: give it the same time as the Yes toast.
           duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => undoPayback.mutate({ payment, forget: false }),
-          },
+          action: undoAction(() => undoPayback.mutate({ payment, forget: false })),
         }),
     });
   };
