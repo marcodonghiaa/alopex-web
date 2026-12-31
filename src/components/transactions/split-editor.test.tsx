@@ -297,11 +297,58 @@ describe("SplitEditor on a payment that is already split", () => {
     expect(button("Anna")).toBeDisabled();
     expect(button("Ben")).toBeEnabled();
     expect(button("Clear")).toBeDisabled();
-    expect(screen.getByText(/Already paid: Anna €15\.00/)).toHaveTextContent(
+    expect(screen.getByText("Anna €15.00").closest("p")).toHaveTextContent(
       "To clear this split, first reopen it on Who owes you.",
     );
     await type("Anna", "10");
     expect(screen.getByRole("status")).toHaveTextContent("Anna already paid €15.00");
+  });
+
+  it("says when a payback holds the split, saved or old", async () => {
+    const row = await splitTx({ owed_by: "Nora" });
+    await client.rpc("save_split", {
+      ...bill,
+      p_mine: 20,
+      p_shares: [{ person: "Nora", amount: 60 }],
+    });
+    await client.from("payback_uses").insert({
+      id: "u1",
+      kind: "share",
+      bill_account: "a1",
+      bill_ref: "r1",
+      person_key: "nora",
+      amount: 60,
+    } as never);
+    await show(row);
+    expect(screen.getByText(/can't be cleared while a payback counts on it/)).toBeTruthy();
+    expect(button("Clear")).toBeDisabled();
+  });
+
+  it("doesn't offer to reopen an old split that a payback settled", async () => {
+    const row = await splitTx({ owed_by: "Nora" });
+    await client
+      .from("transactions")
+      .update({ owed_settled: true, settled_by_account: "a1", settled_by_ref: "p1" } as never)
+      .eq("entry_reference", "r1");
+    rtlRender(<SplitEditor tx={row} onSave={vi.fn()} saving={false} />, {
+      wrapper: queryWrapper(),
+    });
+    await userEvent.click(button(/^Split Osteria/));
+    expect(await screen.findByText(/A payback settled this split/)).toBeTruthy();
+    expect(screen.queryByText(/Reopen/)).toBeNull();
+  });
+
+  // The database counts a name written twice as one person.
+  it("shows a name written twice on an old split once", async () => {
+    await show(await splitTx({ owed_by: "Anna, anna, Ben" }));
+    expect(box("Anna")).toHaveValue("30");
+    expect(box("Ben")).toHaveValue("30");
+    expect(button("Save")).toBeEnabled();
+  });
+
+  it("asks who gets the rest of money in", async () => {
+    await show(tx({ credit_debit_indicator: "CRDT" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Add who gets the rest.");
   });
 
   it("sends a settled old split and a Splitwise one elsewhere", async () => {

@@ -217,11 +217,7 @@ export function useManualAmountMutation(queryClient: QueryClient) {
     },
     onError: (error) => saveFailed("Couldn't change amount", error),
     onSuccess: () => toast.success("Amount changed"),
-    onSettled: () => {
-      // What the others owe on a split follows the amount.
-      void queryClient.invalidateQueries({ queryKey: ["splits"] });
-      refetchFlows(queryClient);
-    },
+    onSettled: () => refetchFlows(queryClient),
   });
 }
 
@@ -252,12 +248,19 @@ const needsShares = (error: PgError) =>
 // A split saves your part and each person's amount in one go (save_split keeps them adding up).
 // Clearing it (null) makes the payment all yours again.
 export function useSplitMutation(queryClient: QueryClient, monthKey: string) {
-  type Vars = { tx: TxKey; split: SplitParts | null };
+  type Vars = {
+    tx: TxKey & { credit_debit_indicator?: string | null };
+    split: SplitParts | null;
+  };
   type Context = { previous: Array<TransactionRow> | undefined };
 
   return useMutation<void, Error, Vars, Context>({
     mutationFn: async ({ tx, split }) => {
-      const { error } = await (split
+      // Money in shared with one person (a refund): the names on the payment say it all, and a
+      // payback only takes it off what they owe while no amounts are saved on it.
+      const onPayment =
+        !split || (tx.credit_debit_indicator === "CRDT" && split.shares.length === 1);
+      const { error } = await (!onPayment
         ? supabase.rpc("save_split", {
             p_account: tx.account_uid!,
             p_ref: tx.entry_reference,
@@ -265,7 +268,10 @@ export function useSplitMutation(queryClient: QueryClient, monthKey: string) {
             p_shares: split.shares.map(({ person, amount }) => ({ person, amount })),
           })
         : forTx(
-            supabase.from("transactions").update({ personal_amount: null, owed_by: null }),
+            supabase.from("transactions").update({
+              personal_amount: split?.mine ?? null,
+              owed_by: split?.shares[0]?.person ?? null,
+            }),
             tx,
           ));
       if (error) throw needsShares(error);

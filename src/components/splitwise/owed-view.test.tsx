@@ -106,6 +106,21 @@ describe("OwedView", () => {
     expect(onSettle).toHaveBeenLastCalledWith(bill, 12.5);
   });
 
+  // An old bill was settled as a whole, with no payments written down.
+  // fails_when=reopening it opens Ben's share too without a word
+  it("says who else an old settled bill opens again for", async () => {
+    const old = { ...paid, people: 2, by_hand: 0, hand_payments: 0, reopen: true };
+    const { onReopen } = view([row(old), row({ ...luca, ...old })]);
+    await userEvent.click(screen.getByText("Settled (2)"));
+    await userEvent.click(screen.getByText("Anna"));
+    const anna = within(summary("Anna").closest("li")!);
+    await userEvent.click(anna.getByRole("button", { name: /^Reopen bill: Pizzeria/ }));
+    expect(onReopen).not.toHaveBeenCalled();
+    expect(anna.getByRole("alert")).toHaveTextContent(/Anna €\d+\.00, Luca M €\d+\.00/);
+    await userEvent.click(anna.getByRole("button", { name: "Reopen bill" }));
+    expect(onReopen).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses more than is open, zero, or an unclear amount, and says why", async () => {
     const { onSettle } = view([row(byHand(15))]);
     await userEvent.click(screen.getByText("Anna"));

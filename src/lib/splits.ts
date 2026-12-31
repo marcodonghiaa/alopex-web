@@ -123,7 +123,7 @@ export function contactsFrom(rows: Array<{ owed_by: string | null }>): Array<str
   const counts = new Map<string, { name: string; n: number }>();
   for (const r of rows)
     for (const name of parseNames(r.owed_by)) {
-      const key = name.toLowerCase();
+      const key = personKey(name);
       const hit = counts.get(key);
       if (hit) hit.n++;
       else counts.set(key, { name, n: 1 });
@@ -206,12 +206,22 @@ async function readSplits() {
         .order("id", { ascending: true })
         .range(from, to),
     ),
+    // Bills without saved amounts that a payback settled: written on the bill itself.
+    readPages<TxKey>((from, to) =>
+      supabase
+        .from("transactions")
+        .select("account_uid, entry_reference")
+        .not("settled_by_ref", "is", null)
+        .order("account_uid", { ascending: true })
+        .order("entry_reference", { ascending: true })
+        .range(from, to),
+    ),
   ]);
 }
 
 /** Every split payment, one row per person who owes (or owed) a part of it, newest first. */
 export async function fetchSplits(): Promise<Array<SplitRow>> {
-  const [shares, bills, uses] = await readSplits().catch((error: PgError) => {
+  const [shares, bills, uses, byPayback] = await readSplits().catch((error: PgError) => {
     if (isMissingTable(error))
       throw new Error(
         "Split bills need a database update first: run supabase db push in the backend.",
@@ -219,6 +229,7 @@ export async function fetchSplits(): Promise<Array<SplitRow>> {
     throw error;
   });
   const names = new Map(bills.map((b) => [txId(b), b.creditor_name]));
+  const paidBack = new Set(byPayback.map(txId));
   const people = new Map<string, number>();
   for (const s of shares) people.set(txId(s), (people.get(txId(s)) ?? 0) + 1);
   const usesByBill = new Map<string, Array<UseRow>>();
@@ -241,7 +252,7 @@ export async function fetchSplits(): Promise<Array<SplitRow>> {
         by_hand: hand.reduce((sum, u) => sum + cents(u.amount ?? 0), 0) / 100,
         hand_payments: hand.length,
         // Paid with nothing written down: a bill settled as a whole, before amounts per person.
-        reopen: s.paid > 0 && (hand.length > 0 || onBill.length === 0),
+        reopen: s.paid > 0 && (hand.length > 0 || (onBill.length === 0 && !paidBack.has(txId(s)))),
       },
     ];
   });
@@ -259,13 +270,23 @@ export interface BillSplit extends SplitParts {
   fromSplitwise: boolean;
 }
 
+/** A name written twice is one person, as the database counts them. */
+const uniqueNames = (owedBy: string | null) =>
+  [
+    ...new Map(
+      parseNames(owedBy)
+        .map((n) => [personKey(n), n] as const)
+        .reverse(),
+    ).values(),
+  ].reverse();
+
 export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit> {
   const account = tx.account_uid!;
   const ref = tx.entry_reference;
   const [bill, saved, uses] = await Promise.all([
     supabase
       .from("transactions")
-      .select("personal_amount, owed_by, owed_settled, import_batch_id")
+      .select("personal_amount, owed_by, owed_settled, import_batch_id, settled_by_ref")
       .eq("account_uid", account)
       .eq("entry_reference", ref)
       .single(),
@@ -283,7 +304,7 @@ export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit
   ]);
   const error = bill.error ?? saved.error ?? uses.error;
   if (error) throw error;
-  const { personal_amount, owed_by, owed_settled, import_batch_id } = bill.data!;
+  const { personal_amount, owed_by, owed_settled, import_batch_id, settled_by_ref } = bill.data!;
   const mine = Math.min(full, Math.abs(personal_amount ?? full));
   const paid = new Map<string, number>();
   for (const u of uses.data ?? [])
@@ -292,9 +313,9 @@ export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit
   return {
     mine,
     // An old split has names only: everyone owes the same part.
-    shares: saved.data?.length ? saved.data : shareOut(full - mine, parseNames(owed_by)),
+    shares: saved.data?.length ? saved.data : shareOut(full - mine, uniqueNames(owed_by)),
     paid,
-    byPayback: (uses.data ?? []).some((u) => u.kind !== "by_hand"),
+    byPayback: settled_by_ref != null || (uses.data ?? []).some((u) => u.kind !== "by_hand"),
     settled: Boolean(owed_settled) && !saved.data?.length,
     fromSplitwise: import_batch_id != null,
   };
@@ -364,10 +385,11 @@ export function handPayments(
   bills: Array<TxKey>,
 ): { count: number; list: string } {
   const ids = new Set(bills.map(txId));
-  const paid = rows.filter((r) => ids.has(txId(r)) && r.hand_payments > 0);
+  const paid = rows.filter((r) => ids.has(txId(r)) && r.reopen);
   return {
-    count: paid.reduce((n, r) => n + r.hand_payments, 0),
-    list: paid.map((r) => `${r.person} ${money(r.by_hand, r.currency)}`).join(", "),
+    // An old bill settled as a whole has no payments written down: one for each person on it.
+    count: paid.reduce((n, r) => n + (r.hand_payments || 1), 0),
+    list: paid.map((r) => `${r.person} ${money(r.by_hand || r.paid, r.currency)}`).join(", "),
   };
 }
 

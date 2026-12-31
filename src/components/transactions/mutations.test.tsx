@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import type { SplitRow } from "@/lib/splits";
+import { NO_NAME, type SplitRow } from "@/lib/splits";
 import type { SplitwiseShare, TransactionRow } from "@/lib/transactions";
 
 type Call = {
@@ -483,6 +483,42 @@ describe("transaction mutations are scoped to one account", () => {
     });
     expect(calls).toHaveLength(0);
     expect(cached().map((r) => r.owed_by)).toEqual([null, "Sam, Kim"]);
+  });
+
+  // protects=a refund shared with one person lowers what their payback must cover: the database
+  // only takes it off when no amounts are saved on it; fails_when=it goes through save_split
+  it("saves money in shared with one person on the payment itself", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSplitMutation(queryClient, MONTH), { wrapper });
+    const tx = { account_uid: "a2", entry_reference: "r1", credit_debit_indicator: "CRDT" };
+    rpc.mockClear();
+    const save = (names: Array<string>) =>
+      act(() =>
+        result.current.mutateAsync({
+          tx,
+          split: { mine: 0, shares: names.map((person) => ({ person, amount: 5 })) },
+        }),
+      );
+    await save(["Sam"]);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(calls[0]?.update).toEqual({ personal_amount: 0, owed_by: "Sam" });
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    await save(["Sam", "Kim"]);
+    expect(rpc).toHaveBeenLastCalledWith("save_split", expect.anything());
+  });
+
+  it("settles a bill nobody is named on as a whole", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleShareMutation(queryClient), { wrapper });
+    settles.length = 0;
+    await act(() =>
+      result.current.mutateAsync({
+        row: splitRow({ person: NO_NAME, person_key: "not assigned" }),
+      }),
+    );
+    expect(settles).toEqual([
+      { p_rows: [{ account_uid: "a1", entry_reference: "r1" }], p_settled: true },
+    ]);
   });
 
   it("clears a split on the payment itself", async () => {

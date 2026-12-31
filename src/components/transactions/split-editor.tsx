@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/field";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatMoney, isSplit, myShare, txId, type TransactionRow } from "@/lib/transactions";
@@ -284,7 +286,7 @@ function SplitForm({
       </Button>
       {paidList && (
         <p className="text-xs text-muted-foreground">
-          Already paid: {paidList}.{" "}
+          Already paid: <span className="font-figure">{paidList}</span>.{" "}
           {start.byPayback
             ? "This split can't be cleared while a payback counts on it."
             : "To clear this split, first reopen it on Who owes you."}
@@ -338,14 +340,19 @@ function SplitPanel(
   }
   if (saved.isError)
     return (
-      <div role="alert" className="space-y-2 text-sm">
-        <p>Couldn't load this split.</p>
+      <div className="space-y-2">
+        <Alert>Couldn't load this split.</Alert>
         <Button variant="secondary" className="min-h-11" onClick={() => void saved.refetch()}>
           Try again
         </Button>
       </div>
     );
-  if (!saved.data) return <p className="text-sm text-muted-foreground">Loading this split…</p>;
+  if (!saved.data)
+    return (
+      <div role="status" aria-label="Loading this split">
+        <Skeleton className="h-60" />
+      </div>
+    );
   if (saved.data.fromSplitwise)
     return (
       <p className="text-sm">
@@ -354,7 +361,11 @@ function SplitPanel(
     );
   if (saved.data.settled)
     return (
-      <p className="text-sm">This split is settled. Reopen it on Who owes you to change it.</p>
+      <p className="text-sm">
+        {saved.data.byPayback
+          ? "A payback settled this split, so it can't be changed while that payback counts on it."
+          : "This split is settled. Reopen it on Who owes you to change it."}
+      </p>
     );
   return <SplitForm {...props} start={saved.data} canClear />;
 }

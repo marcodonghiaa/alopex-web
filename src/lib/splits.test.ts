@@ -225,6 +225,19 @@ describe("fetching a split per person", () => {
   const rows = async (ref = key.entry_reference) =>
     (await fetchSplits()).filter((r) => r.entry_reference === ref);
 
+  // An old bill keeps no payments, only which payback settled it.
+  // fails_when=the page offers to reopen it, so they owe again while the payback stays recorded
+  it("doesn't offer to reopen an old bill that a payback settled", async () => {
+    await addBill({ entry_reference: "old-paid-back", owed_by: "Anna", owed_settled: true });
+    expect((await rows("old-paid-back"))[0]).toMatchObject({ open: 0, reopen: true });
+    const { supabase } = await import("@/integrations/supabase/client");
+    await supabase
+      .from("transactions")
+      .update({ settled_by_account: "acc", settled_by_ref: "p1" } as never)
+      .eq("entry_reference", "old-paid-back");
+    expect((await rows("old-paid-back"))[0]).toMatchObject({ open: 0, reopen: false });
+  });
+
   // protects=a part payment lowers what that person owes, and only them (the plan's €15 of €20);
   // fails_when=the page reads the bill's one settled flag instead of each person's share
   it("keeps €5 open after a person paid €15 of €20", async () => {

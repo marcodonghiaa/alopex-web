@@ -387,6 +387,8 @@ export function selectedOnly(
 export const TRANSACTION_QUERIES = [
   "transactions",
   "transfers",
+  // "Who owes you": a deleted payment is no longer owed, a new amount changes the shares.
+  "splits",
   "income",
   "spend-by-category",
   "category-transactions",

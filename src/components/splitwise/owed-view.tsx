@@ -71,7 +71,7 @@ function SettleBox({
             setText(e.target.value);
             setError(null);
           }}
-          className="w-28"
+          className="font-figure w-28"
         />
         <Button type="submit">Settle</Button>
         {row.reopen && (
@@ -141,7 +141,10 @@ function OwedBill({
           </div>
           {!isPaid && row.paid > 0 && (
             <div className="text-xs text-muted-foreground">
-              {money(row.paid, row.currency)} of {money(row.owed, row.currency)} paid
+              <span className="font-figure">
+                {money(row.paid, row.currency)} of {money(row.owed, row.currency)}
+              </span>{" "}
+              paid
             </div>
           )}
           {!isPaid && row.person === NO_NAME && (
@@ -189,7 +192,8 @@ function OwedBill({
       {panel === "reopen" && (
         <div className="pt-1 pb-2">
           <p role="alert" className="text-sm">
-            Reopening removes what was settled by hand on this bill: {byHand.list}.
+            Reopening removes what was settled by hand on this bill:{" "}
+            <span className="font-figure">{byHand.list}</span>.
           </p>
           <Button className="mt-2" autoFocus onClick={reopen}>
             Reopen bill

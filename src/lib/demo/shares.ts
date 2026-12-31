@@ -92,7 +92,7 @@ export function personShares(db: DemoDb): Array<PersonShare> {
 }
 
 const refuse = (message: string) => ({ data: null, error: { message, code: "P0001" } });
-const saved = { data: null, error: null };
+const done = { data: null, error: null };
 const FROM_SPLITWISE = "This split comes from Splitwise. Change it there and import again.";
 
 /** Mirror of all_shares_paid, for a payment with saved amounts. */
@@ -188,7 +188,7 @@ export function saveSplit(db: DemoDb, args: Record<string, unknown>) {
   bill.personal_amount = mine;
   bill.owed_by = people.map((p) => p.person).join(", ");
   matchSettled(db, bill);
-  return saved;
+  return done;
 }
 
 /** Mirror of settle_share. */
@@ -223,7 +223,7 @@ export function settleShare(db: DemoDb, args: Record<string, unknown>) {
     amount: amount ?? share.open,
   });
   matchSettled(db, bill);
-  return saved;
+  return done;
 }
 
 /** The shares' side of settle_splits: closes what is open by hand, or takes back what was. */
