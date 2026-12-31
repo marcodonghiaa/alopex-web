@@ -1,10 +1,17 @@
 import { useMutation, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { PaybackResult } from "@/lib/payback";
-import type { SplitRow } from "@/lib/splits";
+import {
+  joinNames,
+  NO_NAME,
+  reopenedShare,
+  settledShare,
+  type SplitParts,
+  type SplitRow,
+} from "@/lib/splits";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
-import { isMissingFunction } from "@/lib/pg-errors";
+import { isMissingFunction, type PgError } from "@/lib/pg-errors";
 import { insertRule } from "@/lib/rules-query";
 import type { ReviewGroup, ReviewRow } from "@/lib/transfer-review";
 import { MAX_MATCH_TEXT } from "@/lib/rules";
@@ -232,26 +239,53 @@ export function useIncomeCategoryMutation(queryClient: QueryClient) {
   });
 }
 
-// Splitting updates personal_amount + owed_by together, so it's a separate
-// mutation rather than another useTransactionFieldMutation call -- same
-// optimistic-update/rollback shape either way.
+/** The backend has no amounts per person yet: say what to do instead of the database's own words. */
+const needsShares = (error: PgError) =>
+  isMissingFunction(error)
+    ? new Error("Splits need a database update first: run supabase db push in the backend.")
+    : error;
+
+// A split saves your part and each person's amount in one go (save_split keeps them adding up).
+// Clearing it (null) makes the payment all yours again.
 export function useSplitMutation(queryClient: QueryClient, monthKey: string) {
-  type Vars = { tx: TxKey; personalAmount: number | null; owedBy: string | null };
+  type Vars = {
+    tx: TxKey & { credit_debit_indicator?: string | null };
+    split: SplitParts | null;
+  };
   type Context = { previous: Array<TransactionRow> | undefined };
 
   return useMutation<void, Error, Vars, Context>({
-    mutationFn: async ({ tx, personalAmount, owedBy }) => {
-      const { error } = await forTx(
-        supabase.from("transactions").update({ personal_amount: personalAmount, owed_by: owedBy }),
-        tx,
-      );
-      if (error) throw error;
+    mutationFn: async ({ tx, split }) => {
+      // Money in shared with one person (a refund): the names on the payment say it all, and a
+      // payback only takes it off what they owe while no amounts are saved on it.
+      const onPayment =
+        !split ||
+        (tx.credit_debit_indicator === "CRDT" && split.shares.length === 1 && !split.partPaid);
+      const { error } = await (!onPayment
+        ? supabase.rpc("save_split", {
+            p_account: tx.account_uid!,
+            p_ref: tx.entry_reference,
+            p_mine: split.mine,
+            p_shares: split.shares.map(({ person, amount }) => ({ person, amount })),
+          })
+        : forTx(
+            supabase.from("transactions").update({
+              personal_amount: split?.mine ?? null,
+              owed_by: split?.shares[0]?.person ?? null,
+            }),
+            tx,
+          ));
+      if (error) throw needsShares(error);
     },
-    onMutate: ({ tx, personalAmount, owedBy }) =>
+    onMutate: ({ tx, split }) =>
       patchCache<TransactionRow>(queryClient, ["transactions", monthKey], (old) =>
         old?.map((row) =>
           txId(row) === txId(tx)
-            ? { ...row, personal_amount: personalAmount, owed_by: owedBy }
+            ? {
+                ...row,
+                personal_amount: split?.mine ?? null,
+                owed_by: joinNames(split?.shares.map((s) => s.person) ?? []),
+              }
             : row,
         ),
       ),
@@ -468,23 +502,19 @@ async function settleSplits(txs: Array<TxKey>, settled: boolean) {
   });
 }
 
-// Marks a split as settled (or not): it then drops out of the open total on the Splitwise page.
-// Optimistic, so the button flips at once and a quick second tap reads the new state.
-export function useSettleSplitMutation(queryClient: QueryClient) {
-  // Several bills ("Settle all") are one mutation: one optimistic patch, one rollback, and
-  // `announce` (its toast) only once all of them are saved.
-  type Vars = { txs: Array<TxKey>; settled: boolean; announce?: () => void };
-  type Context = { previous: Array<SplitRow> | undefined };
-  return useMutation<void, Error, Vars, Context>({
+// Settling and reopening show at once, so the button flips and a quick second tap reads the new
+// state. `announce` (the toast) waits until it is saved.
+function useSettling<V extends { announce?: () => void }>(
+  queryClient: QueryClient,
+  save: (vars: V) => Promise<void>,
+  show: (vars: V) => (row: SplitRow) => SplitRow,
+) {
+  return useMutation<void, Error, V, { previous: Array<SplitRow> | undefined }>({
     mutationKey: SETTLE_KEY,
     scope: PAYBACK_SCOPE,
-    mutationFn: ({ txs, settled }) => settleSplits(txs, settled),
-    onMutate: ({ txs, settled }) => {
-      const ids = new Set(txs.map(txId));
-      return patchCache<SplitRow>(queryClient, ["splits"], (old) =>
-        old?.map((r) => (ids.has(txId(r)) ? { ...r, owed_settled: settled } : r)),
-      );
-    },
+    mutationFn: save,
+    onMutate: (vars) =>
+      patchCache<SplitRow>(queryClient, ["splits"], (old) => old?.map(show(vars))),
     onSuccess: (_data, vars) => vars.announce?.(),
     onError: (error, _vars, context) => {
       rollback(queryClient, ["splits"], context);
@@ -497,6 +527,42 @@ export function useSettleSplitMutation(queryClient: QueryClient) {
         await queryClient.invalidateQueries({ queryKey: ["splits"] });
     },
   });
+}
+
+/** Settles what one person owes on one bill: everything still open, or `amount` of it. */
+export function useSettleShareMutation(queryClient: QueryClient) {
+  type Vars = { row: SplitRow; amount?: number; announce?: () => void };
+  return useSettling<Vars>(
+    queryClient,
+    async ({ row, amount }) => {
+      // Nobody is named on it, so it can only be settled whole.
+      if (row.person === NO_NAME) return settleSplits([row], true);
+      const { error } = await supabase.rpc("settle_share", {
+        p_account: row.account_uid!,
+        p_ref: row.entry_reference,
+        p_person: row.person,
+        ...(amount === undefined ? {} : { p_amount: amount }),
+      });
+      if (error) throw needsShares(error);
+    },
+    ({ row, amount }) =>
+      (r) =>
+        txId(r) === txId(row) && r.person_key === row.person_key ? settledShare(r, amount) : r,
+  );
+}
+
+/** Settles whole bills, for everyone on them, or opens them again. */
+export function useSettleSplitMutation(queryClient: QueryClient) {
+  // Several bills ("Settle all") are one mutation: one patch on screen, one rollback, one toast.
+  type Vars = { txs: Array<TxKey>; settled: boolean; announce?: () => void };
+  return useSettling<Vars>(
+    queryClient,
+    ({ txs, settled }) => settleSplits(txs, settled),
+    ({ txs, settled }) => {
+      const ids = new Set(txs.map(txId));
+      return (r) => (!ids.has(txId(r)) ? r : settled ? settledShare(r) : reopenedShare(r));
+    },
+  );
 }
 
 // Answers an auto-paired transfer: keep it, or put both sides back in spending and income.

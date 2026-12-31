@@ -6,6 +6,20 @@ import { CREDIT_ANSWERS, answeredCredit, canAnswer, flowAfterUndo, handEdit } fr
 import type { Tx } from "./helpers";
 import { demoHoldingPerformance } from "./performance";
 import { deriveViews } from "./views";
+import {
+  addUse,
+  allPaid,
+  guardEdit,
+  matchSettled,
+  personKey,
+  personShares,
+  releasePayback,
+  saveSplit,
+  settleBillShares,
+  settleShare,
+  sharesOf,
+  type PersonShare,
+} from "./shares";
 import { onDemoExit } from "./mode";
 import { ACCOUNT_TYPES, isDebt } from "@/lib/account-types";
 import { CATEGORIES } from "@/lib/categories";
@@ -22,12 +36,16 @@ interface Result {
   count?: number | null;
 }
 
+// How the database words a rule of its own: saveErrorText shows these as they are.
+const refusal = (message: string) => ({ message, code: "P0001" });
 const DISABLED = { message: "Disabled in the demo." };
 // Primary keys an upsert without onConflict matches on (user_id is always the demo user's).
 const PRIMARY_KEYS: Record<string, Array<string>> = { user_categories: ["name"] };
 // Tables a write can change a view of.
 const FEEDS_VIEWS = new Set([
   "transactions",
+  "payment_shares",
+  "payback_uses",
   "subscription_billing_overrides",
   "splitwise_expenses",
   "portfolio_holdings",
@@ -752,9 +770,13 @@ class Store {
         (Number(t["amount"]) - Number(t["personal_amount"])) *
           (t["credit_debit_indicator"] === "DBIT" ? 100 : -100),
       ) / 100;
-    const rows = txs
+    const db = this.db as unknown as DemoDb;
+    const asTx = (t: Row) => t as unknown as Tx;
+    // A bill saved without amounts counts when they alone owe it; one with amounts, by their share.
+    const rows: Array<{ bill: Row; owed: number; share?: PersonShare }> = txs
       .filter(
         (t) =>
+          sharesOf(db, t).length === 0 &&
           !t["deleted_at"] &&
           !t["owed_settled"] &&
           t["personal_amount"] != null &&
@@ -764,13 +786,27 @@ class Store {
           owedNames(t).join(",") === contact.toLowerCase() &&
           owedOf(t) !== 0,
       )
-      .sort(
-        (a, b) =>
-          compare(a["booking_date"], b["booking_date"]) ||
-          compare(a["entry_reference"], b["entry_reference"]),
+      .map((bill) => ({ bill, owed: owedOf(bill) }));
+    for (const share of personShares(db)) {
+      const bill = txs.find(
+        (t) =>
+          t["account_uid"] === share.account_uid && t["entry_reference"] === share.entry_reference,
       );
-    const refunds = rows.filter((t) => owedOf(t) < 0);
-    const credits = refunds.reduce((sum, t) => sum + owedOf(t), 0);
+      if (
+        bill &&
+        share.person_key === personKey(contact) &&
+        share.open_eur > 0 &&
+        sharesOf(db, share).length > 0
+      )
+        rows.push({ bill, owed: share.open_eur, share });
+    }
+    rows.sort(
+      (a, b) =>
+        compare(a.bill["booking_date"], b.bill["booking_date"]) ||
+        compare(a.bill["entry_reference"], b.bill["entry_reference"]),
+    );
+    const refunds = rows.filter((r) => r.owed < 0);
+    const credits = refunds.reduce((sum, r) => sum + r.owed, 0);
     if (left !== null) left -= credits;
     const settle = (b: Row) =>
       Object.assign(b, {
@@ -779,10 +815,23 @@ class Store {
         settled_by_account: credit["account_uid"],
         settled_by_ref: credit["entry_reference"],
       });
-    for (const b of rows.filter((t) => owedOf(t) > 0)) {
-      const owed = owedOf(b);
+    for (const { bill: b, owed, share } of rows.filter((r) => r.owed > 0)) {
       if (left === null || owed > left + 0.005) break;
-      settle(b);
+      if (share) {
+        addUse(db, {
+          kind: "share",
+          bill_account: share.account_uid,
+          bill_ref: share.entry_reference,
+          person_key: share.person_key,
+          amount: share.open,
+          payback_account: asTx(credit).account_uid,
+          payback_ref: asTx(credit).entry_reference,
+          payback_amount: share.open,
+          payback_currency: asTx(credit).currency,
+          amount_eur: owed,
+        });
+        matchSettled(db, asTx(b));
+      } else settle(b);
       left -= owed;
       settledEur += owed;
       settled.push(String(b["entry_reference"]));
@@ -790,21 +839,11 @@ class Store {
     if (credits < 0) {
       if (settledEur + credits >= -0.005) {
         // The settled bills use the refunds in full: close them too.
-        refunds.forEach(settle);
+        refunds.forEach((r) => settle(r.bill));
         settledEur += credits;
       } else {
         // Only part of a refund would be used, and it can't settle in part: settle nothing.
-        for (const b of txs)
-          if (
-            b["settled_by_account"] === credit["account_uid"] &&
-            b["settled_by_ref"] === credit["entry_reference"]
-          )
-            Object.assign(b, {
-              owed_settled: false,
-              settled_at: null,
-              settled_by_account: null,
-              settled_by_ref: null,
-            });
+        releasePayback(db, credit);
         if (left !== null) left += credits + settledEur;
         settledEur = 0;
         settled.length = 0;
@@ -852,14 +891,29 @@ class Store {
     );
     if (settled && rows.length !== wanted.size)
       return fail("These splits changed since the page loaded. Check the new total and try again.");
-    for (const t of rows)
+    const db = this.db as unknown as DemoDb;
+    for (const t of rows) {
+      const bill = t as unknown as Tx;
+      settleBillShares(db, bill, settled === true);
+      // What a payback paid stays paid, so a bill can stay settled.
+      const closed =
+        settled === true ||
+        (bill.import_batch_id == null && sharesOf(db, bill).length > 0 && allPaid(db, bill));
       Object.assign(t, {
-        owed_settled: settled,
-        settled_at: settled ? new Date().toISOString() : null,
+        owed_settled: closed,
+        settled_at: settled ? new Date().toISOString() : closed ? t["settled_at"] : null,
         settled_by_account: null,
         settled_by_ref: null,
       });
+    }
+    this.refresh();
     return { data: null, error: null };
+  }
+  /** save_split and settle_share: the rules are in shares.ts. */
+  changeShares(change: typeof saveSplit, args: Record<string, unknown>) {
+    const result = change(this.db as unknown as DemoDb, args);
+    this.refresh();
+    return result;
   }
   /** Mirror of undo_payback. */
   undoPayback(args: Record<string, unknown>) {
@@ -872,20 +926,7 @@ class Store {
     );
     if (!credit || credit["payback_contact"] == null)
       return { data: null, error: { message: "Payment not found", code: "P0001" } };
-    let reopened = 0;
-    for (const b of txs)
-      if (
-        b["settled_by_account"] === credit["account_uid"] &&
-        b["settled_by_ref"] === credit["entry_reference"]
-      ) {
-        Object.assign(b, {
-          owed_settled: false,
-          settled_at: null,
-          settled_by_account: null,
-          settled_by_ref: null,
-        });
-        reopened++;
-      }
+    const reopened = releasePayback(this.db as unknown as DemoDb, credit);
     const dismissed = credit["payback_contact"] === "";
     const deletedLink = credit["dismissed_link_contact"] ?? null;
     if (!dismissed) {
@@ -1119,6 +1160,13 @@ class Query implements PromiseLike<Result> {
         data: null,
         error: { message: "Only Alopex marks a payment as not counted yet" },
       };
+    if (payments) {
+      const db = this.store.db as unknown as DemoDb;
+      for (const r of matches) {
+        const message = guardEdit(db, r as unknown as Tx, this.patch);
+        if (message) return { data: null, error: refusal(message) };
+      }
+    }
     if (this.mode === "update")
       matches.forEach((r) =>
         Object.assign(r, this.patch, payments && handEdit(r as unknown as Tx, this.patch)),
@@ -1400,7 +1448,11 @@ export function createFakeClient(now: Date = new Date()): SupabaseClient<Databas
                                                 }
                                               : fn === "settle_splits"
                                                 ? store.settleSplits(args)
-                                                : { data: null, error: DISABLED },
+                                                : fn === "save_split"
+                                                  ? store.changeShares(saveSplit, args)
+                                                  : fn === "settle_share"
+                                                    ? store.changeShares(settleShare, args)
+                                                    : { data: null, error: DISABLED },
     functions: {
       invoke: async (name: string, opts?: { body?: Record<string, unknown> }) =>
         name === "add-holding"

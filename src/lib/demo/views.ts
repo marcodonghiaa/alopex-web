@@ -1,9 +1,11 @@
 import { DEMO_USER_ID, type DemoDb } from "./helpers";
 import { buildMonthly, buildSubscriptions, signedEur } from "./bank-activity";
 import { unexplainedCredits } from "./credits";
+import { personShares } from "./shares";
 
 type Derived = Pick<
   DemoDb,
+  | "person_shares"
   | "v_transactions_eur"
   | "v_spend_by_category_monthly"
   | "v_income_vs_expenses_monthly"
@@ -127,6 +129,7 @@ export function deriveViews(db: DemoDb): Derived {
   );
 
   return {
+    person_shares: personShares(db),
     v_portfolio_latest,
     v_crypto_latest,
     v_unexplained_credits: today ? unexplainedCredits(db, today) : [],

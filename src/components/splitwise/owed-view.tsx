@@ -1,15 +1,13 @@
+import { useId, useRef, useState, type FormEvent } from "react";
 import { formatDayMonth as day } from "@/lib/date";
 import { ChevronDown } from "lucide-react";
-import {
-  money,
-  owedEur,
-  parseNames,
-  peopleFrom,
-  type SplitPerson,
-  type SplitRow,
-} from "@/lib/splits";
+import { handPayments, money, NO_NAME, peopleFrom } from "@/lib/splits";
+import type { SplitPerson, SplitRow } from "@/lib/splits";
+import { parseOwed } from "@/lib/account-types";
+import { ambiguousNumberHint, inputNumber } from "@/lib/locale";
 import { txId } from "@/lib/transactions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/field";
 import { GroupedList } from "@/components/ui/grouped-list";
 import { cleanMerchantName } from "@/lib/merchant-name";
 
@@ -29,17 +27,198 @@ export function Initial({ name, size = "size-10" }: { name: string; size?: strin
   );
 }
 
+/** The small box under a bill: what was paid, filled in with all that is open. */
+function SettleBox({
+  row,
+  onSettle,
+  onReopen,
+}: {
+  row: SplitRow;
+  onSettle: (amount?: number) => void;
+  onReopen: () => void;
+}) {
+  const id = useId();
+  const [text, setText] = useState(() => inputNumber(row.open, 2));
+  const [error, setError] = useState<string | null>(null);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const amount = parseOwed(text);
+    const full = Number(row.open.toFixed(2));
+    if (amount == null || amount <= 0 || amount > full)
+      return setError(
+        ambiguousNumberHint(text) ?? `Enter an amount above 0, up to ${money(full, row.currency)}.`,
+      );
+    // All of it goes without an amount: the database then closes what is open to the last decimal.
+    onSettle(amount === full ? undefined : amount);
+  };
+  return (
+    <form onSubmit={submit} className="pt-1 pb-2">
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted-foreground">
+        {row.open_eur < 0 ? `You paid ${row.person}` : `${row.person} paid`} ({row.currency})
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id={id}
+          autoFocus
+          // Typing a part replaces the filled-in amount.
+          onFocus={(e) => e.target.select()}
+          type="text"
+          inputMode="decimal"
+          value={text}
+          aria-invalid={error != null}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
+          className="font-figure w-28"
+        />
+        <Button type="submit">Settle</Button>
+        {row.reopen && (
+          <Button variant="ghost" onClick={onReopen}>
+            Reopen bill
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-negative">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** One bill in a person's list: what is open on it, and settling or reopening it. */
+function OwedBill({
+  row,
+  rows,
+  onSettle,
+  onReopen,
+}: {
+  row: SplitRow;
+  rows: Array<SplitRow>;
+  onSettle: (row: SplitRow, amount?: number) => void;
+  onReopen: (row: SplitRow) => void;
+}) {
+  const [panel, setPanel] = useState<"settle" | "reopen" | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const isPaid = row.open <= 0;
+  const label = cleanMerchantName(row.creditor_name) ?? "Transaction";
+  const share = eur(isPaid ? row.owed_eur : row.open_eur);
+  const about = `${label}, ${day(row.booking_date)}, ${share}`;
+  const byHand = handPayments(rows, [row]);
+  const close = () => {
+    setPanel(null);
+    // The box is about to go: keep the keyboard on this bill.
+    button.current?.focus();
+  };
+  const reopen = () => {
+    if (panel !== "reopen" && byHand.count > 1) return setPanel("reopen");
+    close();
+    onReopen(row);
+  };
+  const press = () => {
+    if (panel) return close();
+    if (isPaid) return reopen();
+    // Nobody is named, so there is no share to pay a part of: the whole bill or nothing.
+    if (row.person === NO_NAME) return onSettle(row, undefined);
+    setPanel("settle");
+  };
+  return (
+    <li
+      className="px-4 py-2 pl-[4.25rem] sm:pr-5"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && panel) close();
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <div className={`min-w-0 flex-1 ${isPaid ? "text-muted-foreground" : ""}`}>
+          <div className="truncate text-sm">{label}</div>
+          <div className="text-xs text-muted-foreground">
+            {day(row.booking_date)}
+            {row.people > 1 && ` · shared with ${row.people - 1} more`}
+          </div>
+          {!isPaid && row.paid > 0 && (
+            <div className="text-xs text-muted-foreground">
+              <span className="font-figure">
+                {money(row.paid, row.currency)} of {money(row.owed, row.currency)}
+              </span>{" "}
+              paid
+            </div>
+          )}
+          {!isPaid && row.person === NO_NAME && (
+            <div className="text-xs text-muted-foreground">
+              Name who owes it in Transactions to settle a part.
+            </div>
+          )}
+        </div>
+        <span
+          className={`font-figure text-sm ${isPaid ? "text-muted-foreground line-through" : ""}`}
+        >
+          {share}
+        </span>
+        {isPaid && !row.reopen ? (
+          <span className="min-w-20 shrink-0 px-3 text-center text-xs font-medium text-muted-foreground">
+            Paid back ✓
+          </span>
+        ) : (
+          <button
+            ref={button}
+            type="button"
+            aria-label={panel ? "Cancel" : `${isPaid ? "Reopen bill" : "Settle"}: ${about}`}
+            aria-expanded={panel != null}
+            onClick={press}
+            className={`min-h-11 min-w-20 shrink-0 rounded-sm px-3 text-xs font-medium transition-colors ${
+              isPaid || panel
+                ? "text-muted-foreground hover:bg-accent"
+                : "bg-muted text-foreground hover:bg-accent"
+            }`}
+          >
+            {panel ? "Cancel" : isPaid ? "Reopen bill" : "Settle"}
+          </button>
+        )}
+      </div>
+      {panel === "settle" && (
+        <SettleBox
+          row={row}
+          onSettle={(amount) => {
+            close();
+            onSettle(row, amount);
+          }}
+          onReopen={reopen}
+        />
+      )}
+      {panel === "reopen" && (
+        <div className="pt-1 pb-2">
+          <p role="alert" className="text-sm">
+            Reopening removes what was settled by hand on this bill:{" "}
+            <span className="font-figure">{byHand.list}</span>.
+          </p>
+          <Button className="mt-2" autoFocus onClick={reopen}>
+            Reopen bill
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
 /**
  * Bills split on bank transactions, grouped by person: only who still owes shows, settled people
- * fold away. Open a person to see the bills and settle them.
+ * fold away. Open a person to see the bills and settle them, in full or in part.
  */
 export function OwedView({
   rows,
-  onToggleSettled,
+  onSettle,
+  onReopen,
   onSettleAll,
 }: {
   rows: Array<SplitRow>;
-  onToggleSettled: (row: SplitRow, settled: boolean) => void;
+  /** No amount: everything still open on it. */
+  onSettle: (row: SplitRow, amount?: number) => void;
+  /** Opens the whole bill again, for everyone who was settled on it by hand. */
+  onReopen: (row: SplitRow) => void;
   onSettleAll: (name: string, rows: Array<SplitRow>) => void;
 }) {
   if (rows.length === 0) {
@@ -54,9 +233,9 @@ export function OwedView({
   const settled = people.filter((p) => p.open === 0);
 
   const card = (p: SplitPerson) => {
-    const openRows = p.rows.filter((r) => !r.owed_settled);
-    // A bill shared with others has one settled flag for everyone: settle it on its own.
-    const alone = openRows.filter((r) => parseNames(r.owed_by).length <= 1);
+    const openRows = p.rows.filter((r) => r.open > 0);
+    // Settling a whole bill settles everyone on it: only the bills this person owes alone.
+    const alone = openRows.filter((r) => r.people === 1);
     return (
       <li key={p.name}>
         <details className="group">
@@ -79,43 +258,9 @@ export function OwedView({
             />
           </summary>
           <ul className="divide-y border-t bg-muted/30">
-            {p.rows.map((r) => {
-              const isSettled = !!r.owed_settled;
-              const names = parseNames(r.owed_by);
-              const share = owedEur(r) / Math.max(1, names.length);
-              const label = cleanMerchantName(r.creditor_name) ?? "Transaction";
-              return (
-                <li
-                  key={txId(r)}
-                  className="flex items-center gap-3 px-4 py-2 pl-[4.25rem] sm:pr-5"
-                >
-                  <div className={`min-w-0 flex-1 ${isSettled ? "text-muted-foreground" : ""}`}>
-                    <div className="truncate text-sm">{label}</div>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {day(r.booking_date)}
-                      {names.length > 1 && ` · shared with ${names.length - 1} more`}
-                    </div>
-                  </div>
-                  <span
-                    className={`font-figure text-sm ${isSettled ? "text-muted-foreground line-through" : ""}`}
-                  >
-                    {eur(share)}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`${isSettled ? "Mark as not settled" : "Settle"}: ${label}, ${day(r.booking_date)}, ${eur(share)}`}
-                    onClick={() => onToggleSettled(r, !isSettled)}
-                    className={`min-h-11 min-w-20 shrink-0 rounded-sm px-3 text-xs font-medium transition-colors ${
-                      isSettled
-                        ? "text-muted-foreground hover:bg-accent"
-                        : "bg-muted text-foreground hover:bg-accent"
-                    }`}
-                  >
-                    {isSettled ? "Settled ✓" : "Settle"}
-                  </button>
-                </li>
-              );
-            })}
+            {p.rows.map((r) => (
+              <OwedBill key={txId(r)} row={r} rows={rows} onSettle={onSettle} onReopen={onReopen} />
+            ))}
             {alone.length > 1 && (
               <li className="px-4 py-2 text-right sm:px-5">
                 <Button

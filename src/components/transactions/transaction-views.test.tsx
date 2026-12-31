@@ -763,7 +763,7 @@ describe("Row swipe and long press", () => {
     swipe(face(), 300, 150);
     await userEvent.click(screen.getByRole("button", { name: "Split" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(await screen.findByLabelText("Split in 2", {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Your part", {}, { timeout: 2000 })).toBeInTheDocument();
   });
 
   it("opens a menu on a long press, and its Category opens the category picker", async () => {

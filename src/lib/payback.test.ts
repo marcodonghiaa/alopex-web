@@ -12,7 +12,7 @@ import {
   type PaybackCandidate,
 } from "@/lib/payback";
 import type { GroupSummary } from "@/lib/import/splitwise-balances";
-import { NO_NAME, type SplitPerson } from "@/lib/splits";
+import { NO_NAME, peopleFrom, type SplitPerson, type SplitRow } from "@/lib/splits";
 
 const person = (name: string, open: number): SplitPerson => ({ name, open, rows: [] });
 const group = (currency: string, people: GroupSummary["people"]): GroupSummary => ({
@@ -171,6 +171,37 @@ describe("suggestPaybacks", () => {
       [debtor("Anna", 20), debtor("Rossi", 100)],
     );
     expect(out[0]?.debtor.name).toBe("Rossi");
+  });
+
+  // protects=shared bills in the guesses; fails_when=a guess uses the whole bill, or ignores what
+  // was already paid
+  it("uses what each person still owes, not the whole bill", () => {
+    const share = (name: string, paid: number): SplitRow => ({
+      account_uid: "acc",
+      entry_reference: "lunch",
+      booking_date: "2026-11-01",
+      creditor_name: "Osteria",
+      currency: "EUR",
+      person: name,
+      person_key: name.toLowerCase(),
+      owed: 20,
+      paid,
+      open: 20 - paid,
+      owed_eur: 20,
+      open_eur: 20 - paid,
+      people: 2,
+      by_hand: paid,
+      hand_payments: paid ? 1 : 0,
+      reopen: paid > 0,
+    });
+    const debtors = debtorsFrom(peopleFrom([share("Anna", 15), share("Ben", 0)]), [], () => null);
+    const guess = (amount: number) =>
+      suggestPaybacks([pay({ payer: "ACME SRL", amount_eur: amount })], debtors).map(
+        (s) => s.debtor.name,
+      );
+    expect(guess(5)).toEqual(["Anna"]);
+    expect(guess(20)).toEqual(["Ben"]);
+    expect(guess(40)).toEqual([]);
   });
 
   it("an exact amount is asked about only when one person owes it", () => {

@@ -691,7 +691,7 @@ function TransactionsPage({
     onAnswerWorthIt: (worthIt) => answerWorthIt.mutate({ tx, value: worthIt }),
     askSubscription: askFor(tx),
     savingSplit: updateSplit.isPending && isSameTx(updateSplit.variables?.tx, tx),
-    onSaveSplit: (personalAmount, owedBy) => updateSplit.mutate({ tx, personalAmount, owedBy }),
+    onSaveSplit: (split) => updateSplit.mutate({ tx, split }),
     splitContacts: contactsQuery.data ?? [],
     savingRename: isSplitwiseShare(tx)
       ? savingShare(tx)

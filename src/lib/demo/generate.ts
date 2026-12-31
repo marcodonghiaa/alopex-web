@@ -24,6 +24,7 @@ import {
   signedEur,
   tx,
 } from "./bank-activity";
+import { demoLunch } from "./shares";
 import { deriveViews } from "./views";
 
 // Fake data for the public demo. A pure function of the calendar day: same day, same numbers; a
@@ -665,8 +666,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     net_worth_reconstructed,
     splitwise_balances,
     payer_links: [],
-    payment_shares: [],
-    payback_uses: [],
+    ...demoLunch(transactions),
     // A rename the demo user made, so the export carries one.
     merchant_aliases: [
       {
@@ -720,6 +720,7 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     v_portfolio_latest: [],
     v_splitwise_eur: [],
     v_subscriptions: [],
+    person_shares: [],
     v_transactions_eur: [],
     v_unexplained_credits: [],
   };

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { NO_NAME, type SplitRow } from "@/lib/splits";
 import type { SplitwiseShare, TransactionRow } from "@/lib/transactions";
 
 type Call = {
@@ -100,6 +101,7 @@ import {
   useResolvePairMutation,
   useReviewGroupMutation,
   useShareMutation,
+  useSettleShareMutation,
   useSettleSplitMutation,
   useRecordPaybackMutation,
   useUndoPaybackMutation,
@@ -109,6 +111,26 @@ import {
   patchCache,
   rollback,
 } from "./mutations";
+
+const splitRow = (over: Partial<SplitRow> = {}): SplitRow => ({
+  account_uid: "a1",
+  entry_reference: "r1",
+  booking_date: "2026-11-01",
+  creditor_name: "Pizzeria",
+  currency: "EUR",
+  person: "Anna",
+  person_key: "anna",
+  owed: 20,
+  paid: 0,
+  open: 20,
+  owed_eur: 20,
+  open_eur: 20,
+  people: 1,
+  by_hand: 0,
+  hand_payments: 0,
+  reopen: false,
+  ...over,
+});
 
 describe("patchCache and rollback", () => {
   it("applies the edit, then puts the saved list back", async () => {
@@ -438,18 +460,145 @@ describe("transaction mutations are scoped to one account", () => {
     expect(cached().map((r) => r.category)).toEqual(["Health", "Others"]);
   });
 
-  it("split update filters on account and reference, and changes only that cached row", async () => {
+  // protects=each person's own amount; fails_when=only the names are saved, or the wrong row changes
+  it("saves a split with everyone's amount, and changes only that cached row", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: null });
     const { queryClient, wrapper, cached } = setup();
+    const { result } = renderHook(() => useSplitMutation(queryClient, MONTH), { wrapper });
+    const shares = [
+      { person: "Sam", amount: 5 },
+      { person: "Kim", amount: 3 },
+    ];
+    await act(() =>
+      result.current.mutateAsync({
+        tx: { account_uid: "a2", entry_reference: "r1" },
+        split: { mine: 2, shares },
+      }),
+    );
+    expect(rpc).toHaveBeenLastCalledWith("save_split", {
+      p_account: "a2",
+      p_ref: "r1",
+      p_mine: 2,
+      p_shares: shares,
+    });
+    expect(calls).toHaveLength(0);
+    expect(cached().map((r) => r.owed_by)).toEqual([null, "Sam, Kim"]);
+  });
+
+  // protects=a refund shared with one person lowers what their payback must cover: the database
+  // only takes it off when no amounts are saved on it; fails_when=it goes through save_split
+  it("saves money in shared with one person on the payment itself", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSplitMutation(queryClient, MONTH), { wrapper });
+    const tx = { account_uid: "a2", entry_reference: "r1", credit_debit_indicator: "CRDT" };
+    rpc.mockClear();
+    const save = (names: Array<string>) =>
+      act(() =>
+        result.current.mutateAsync({
+          tx,
+          split: { mine: 0, shares: names.map((person) => ({ person, amount: 5 })) },
+        }),
+      );
+    await save(["Sam"]);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(calls[0]?.update).toEqual({ personal_amount: 0, owed_by: "Sam" });
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    await save(["Sam", "Kim"]);
+    expect(rpc).toHaveBeenLastCalledWith("save_split", expect.anything());
+  });
+
+  it("settles a bill nobody is named on as a whole", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleShareMutation(queryClient), { wrapper });
+    settles.length = 0;
+    await act(() =>
+      result.current.mutateAsync({
+        row: splitRow({ person: NO_NAME, person_key: "not assigned" }),
+      }),
+    );
+    expect(settles).toEqual([
+      { p_rows: [{ account_uid: "a1", entry_reference: "r1" }], p_settled: true },
+    ]);
+  });
+
+  it("clears a split on the payment itself", async () => {
+    const { queryClient, wrapper } = setup();
     const { result } = renderHook(() => useSplitMutation(queryClient, MONTH), { wrapper });
     await act(() =>
       result.current.mutateAsync({
         tx: { account_uid: "a2", entry_reference: "r1" },
-        personalAmount: 5,
-        owedBy: "Sam",
+        split: null,
       }),
     );
     expect(calls[0]?.eq).toEqual({ account_uid: "a2", entry_reference: "r1" });
-    expect(cached().map((r) => r.owed_by)).toEqual([null, "Sam"]);
+    expect(calls[0]?.update).toEqual({ personal_amount: null, owed_by: null });
+  });
+
+  it("says a split needs a database update when the backend is older", async () => {
+    const { toast } = await import("sonner");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "missing" } });
+    const { queryClient, wrapper, cached } = setup();
+    const split = renderHook(() => useSplitMutation(queryClient, MONTH), { wrapper }).result;
+    const tx = { account_uid: "a2", entry_reference: "r1" };
+    await act(() =>
+      split.current
+        .mutateAsync({ tx, split: { mine: 5, shares: [{ person: "Sam", amount: 5 }] } })
+        .catch(() => {}),
+    );
+    const description = expect.stringMatching(/database update first/);
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't save split", { description });
+    expect(cached().map((r) => r.owed_by)).toEqual([null, null]);
+    const share = renderHook(() => useSettleShareMutation(queryClient), { wrapper }).result;
+    await act(() => share.current.mutateAsync({ row: splitRow() }).catch(() => {}));
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't save", { description });
+    rpc.mockReset();
+    log.mockRestore();
+  });
+
+  // protects=part payments; fails_when=the amount isn't sent, or someone else's share changes too
+  it("settles one person's share, in part or in full, and shows it at once", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleShareMutation(queryClient), { wrapper });
+    const anna = splitRow({ people: 2 });
+    const ben = splitRow({ person: "Ben", person_key: "ben", people: 2 });
+    queryClient.setQueryData(["splits"], [anna, ben]);
+    const cache = () => queryClient.getQueryData<Array<SplitRow>>(["splits"])!;
+    await act(() => result.current.mutateAsync({ row: anna, amount: 15 }));
+    const args = { p_account: "a1", p_ref: "r1", p_person: "Anna" };
+    expect(rpc).toHaveBeenLastCalledWith("settle_share", { ...args, p_amount: 15 });
+    expect(cache()[0]).toMatchObject({ paid: 15, open: 5, open_eur: 5, by_hand: 15 });
+    expect(cache()[1]).toEqual(ben);
+    await act(() => result.current.mutateAsync({ row: cache()[0]! }));
+    expect(rpc).toHaveBeenLastCalledWith("settle_share", args);
+    expect(cache()[0]).toMatchObject({ paid: 20, open: 0, open_eur: 0, hand_payments: 2 });
+    rpc.mockReset();
+  });
+
+  it("reopening gives back only what was settled by hand", async () => {
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
+    const hand = { by_hand: 15, hand_payments: 1, reopen: true };
+    queryClient.setQueryData(
+      ["splits"],
+      [
+        splitRow({ ...hand, paid: 20, open: 0, open_eur: 0 }),
+        // Paid by a payback only: stays paid.
+        splitRow({ person: "Ben", person_key: "ben", paid: 20, open: 0, open_eur: 0 }),
+        // An old bill, settled as a whole.
+        splitRow({ entry_reference: "old", paid: 20, open: 0, open_eur: 0, reopen: true }),
+      ],
+    );
+    const txs = ["r1", "old"].map((entry_reference) => ({ account_uid: "a1", entry_reference }));
+    await act(() => result.current.mutateAsync({ txs, settled: false }));
+    expect(
+      queryClient.getQueryData<Array<SplitRow>>(["splits"])!.map((r) => [r.paid, r.open]),
+    ).toEqual([
+      [5, 15],
+      [20, 0],
+      [0, 20],
+    ]);
   });
 
   // Polish 5 #2: the month In/Out header (and Spending, Cash flow) kept the old share until reload.
@@ -461,8 +610,7 @@ describe("transaction mutations are scoped to one account", () => {
     await act(() =>
       result.current.mutateAsync({
         tx: { account_uid: "a1", entry_reference: "r1" },
-        personalAmount: 0,
-        owedBy: "Sam",
+        split: null,
       }),
     );
     const keys = invalidate.mock.calls.map(([f]) => f?.queryKey?.[0]);
@@ -476,11 +624,9 @@ describe("transaction mutations are scoped to one account", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
     const tx = { account_uid: "a2", entry_reference: "r1" };
-    queryClient.setQueryData(["splits"], [{ ...tx, owed_settled: false }]);
+    queryClient.setQueryData(["splits"], [splitRow(tx)]);
     await act(() => result.current.mutateAsync({ txs: [tx], settled: true }));
-    expect(
-      queryClient.getQueryData<Array<{ owed_settled: boolean }>>(["splits"])?.[0],
-    ).toMatchObject({ owed_settled: true });
+    expect(queryClient.getQueryData<Array<SplitRow>>(["splits"])?.[0]).toMatchObject({ open: 0 });
     await act(() => result.current.mutateAsync({ txs: [tx], settled: false }));
     expect(settles).toEqual([
       { p_rows: [tx], p_settled: true },
@@ -541,13 +687,13 @@ describe("transaction mutations are scoped to one account", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
     const tx = { account_uid: "a1", entry_reference: "r1" };
-    queryClient.setQueryData(["splits"], [{ ...tx, owed_settled: false }]);
+    queryClient.setQueryData(["splits"], [splitRow(tx)]);
     const message =
       "These splits changed since the page loaded. Check the new total and try again.";
     settleError = Object.assign(new Error(message), { code: "P0001" });
     await act(() => result.current.mutateAsync({ txs: [tx], settled: true }).catch(() => {}));
     expect(calls).toHaveLength(0);
-    expect(queryClient.getQueryData(["splits"])).toEqual([{ ...tx, owed_settled: false }]);
+    expect(queryClient.getQueryData(["splits"])).toEqual([splitRow(tx)]);
     expect(toast.error).toHaveBeenLastCalledWith("Couldn't save", { description: message });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["splits"] });
     log.mockRestore();
@@ -560,17 +706,9 @@ describe("transaction mutations are scoped to one account", () => {
     const { result } = renderHook(() => useSettleSplitMutation(queryClient), { wrapper });
     const a = { account_uid: "a1", entry_reference: "r1" };
     const b = { account_uid: "a1", entry_reference: "r2" };
-    queryClient.setQueryData(
-      ["splits"],
-      [
-        { ...a, owed_settled: false },
-        { ...b, owed_settled: false },
-      ],
-    );
+    queryClient.setQueryData(["splits"], [splitRow(a), splitRow(b)]);
     const settled = () =>
-      queryClient
-        .getQueryData<Array<{ owed_settled: boolean }>>(["splits"])!
-        .map((r) => r.owed_settled);
+      queryClient.getQueryData<Array<SplitRow>>(["splits"])!.map((r) => r.open === 0);
     const announce = vi.fn();
 
     settleError = new Error("boom");

@@ -330,6 +330,19 @@ export function dailyTransactions(n: number, todayNum: number): Array<Tx> {
       }),
     );
   }
+  // One lunch paid for four: Who owes you shows three people on one bill, one of them part paid.
+  if (n === todayNum - 9)
+    out.push(
+      tx({
+        entry_reference: `demo-${date}-lunch`,
+        booking_date: date,
+        amount: 80,
+        personal_amount: 20,
+        owed_by: "Anna, Ben, Carla",
+        category: "Dine Out",
+        creditor_name: "Osteria Demo",
+      }),
+    );
   // Today's card payment the bank hasn't booked yet: shown as Pending until it does.
   if (n === todayNum)
     out.push(
