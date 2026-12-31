@@ -231,7 +231,9 @@ function Confirm({
         ? `Up to ${money(plan.most, payback.currency)} fits here.`
         : plan.problem === "amount"
           ? (ambiguousNumberHint(text) ?? "Type an amount.")
-          : null;
+          : plan.problem === "too-little"
+            ? `This is less than the smallest amount in ${option.currency}. Type more.`
+            : null;
   return (
     <form
       className="space-y-4"

@@ -1,9 +1,4 @@
-import {
-  useMutation,
-  useMutationState,
-  type QueryClient,
-  type QueryKey,
-} from "@tanstack/react-query";
+import { useMutation, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { PaybackResult, PaybackSent } from "@/lib/payback";
 import type { SentToSplitwise, Unplaced } from "@/lib/not-placed";
 import { needsPaybackUpdate, PAYBACK_BILLS_KEY, PAYBACKS_KEY } from "@/lib/payback-query";
@@ -20,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
 import { isMissingFunction, type PgError } from "@/lib/pg-errors";
 import { insertRule } from "@/lib/rules-query";
+import { forgetReminders } from "@/lib/splitwise-reminders";
 import type { ReviewGroup, ReviewRow } from "@/lib/transfer-review";
 import { MAX_MATCH_TEXT } from "@/lib/rules";
 import {
@@ -832,24 +828,10 @@ export function useDismissPaybackMutation(queryClient: QueryClient) {
 /** Names the "marked as paid back" message, so undoing from the list can take it away. */
 export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
 
-const UNDO_PAYBACK_KEY = ["undo-payback"];
-/** Whether this payback was undone, from anywhere in the app, after that moment (in ms). */
-export function useUndoneSince(): (payment: TxKey, since: number) => boolean {
-  const undone = useMutationState({
-    filters: { mutationKey: UNDO_PAYBACK_KEY, status: "success" },
-    select: (m) => ({
-      id: txId((m.state.variables as { payment: TxKey }).payment),
-      at: m.state.submittedAt,
-    }),
-  });
-  return (payment, since) => undone.some((u) => u.id === txId(payment) && u.at >= since);
-}
-
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
   type Vars = { payment: TxKey; forget: boolean; transferAnswer?: string | undefined };
   return useMutation<void, Error, Vars>({
-    mutationKey: UNDO_PAYBACK_KEY,
     scope: PAYBACK_SCOPE,
     mutationFn: async ({ payment, forget, transferAnswer }) => {
       const { error } = await supabase.rpc("undo_payback", {
@@ -859,6 +841,8 @@ export function useUndoPaybackMutation(queryClient: QueryClient) {
         p_forget: forget,
       });
       if (error) throw error;
+      // Here and not in onSuccess: it is undone even if putting the answer back fails.
+      forgetReminders(queryClient, payment);
       // Recording it cleared this answer, so the database has none to go back to.
       if (transferAnswer) await saveCreditAnswer([payment], transferAnswer);
     },

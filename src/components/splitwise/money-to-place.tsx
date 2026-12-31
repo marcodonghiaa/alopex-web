@@ -7,30 +7,20 @@ import { PlacePicker } from "@/components/splitwise/place-picker";
 import {
   useDismissPaybackMutation,
   usePlacePaybackMutation,
-  useUndoneSince,
 } from "@/components/transactions/mutations";
 import { PaymentInSheet, type OpenPayment } from "@/components/transactions/payment-in-sheet";
 import { Button } from "@/components/ui/button";
 import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
 import { useRowGestures } from "@/components/ui/row-gestures";
-import {
-  suggestPlace,
-  type MoneyToPlace,
-  type SentToSplitwise,
-  type Unplaced,
-} from "@/lib/not-placed";
+import { suggestPlace, type MoneyToPlace } from "@/lib/not-placed";
 import { money } from "@/lib/splits";
+import { addReminder, removeReminder, useSplitwiseReminders } from "@/lib/splitwise-reminders";
 import { formatBookingDateShort as day, txId, type TxKey } from "@/lib/transactions";
 
 const SWIPE_W = 88;
 
-interface Reminder {
-  id: number;
-  payback: Unplaced;
-  /** When the money was sent, in ms. */
-  at: number;
-  groups: Array<SentToSplitwise>;
-}
+/** Where a card's money goes. */
+type Destination = "splitwise" | (TxKey & { name: string });
 
 /**
  * Money people paid back that lowered no debt: more than they owed, or an old payback that settled
@@ -53,10 +43,7 @@ export function MoneyToPlaceCards({
   const [answeredList, setAnsweredList] = useState<Array<MoneyToPlace> | null>(null);
   const busy = place.isPending || dismiss.isPending || answeredList === items;
   // Kept here, above the cards: the card that caused a reminder is gone by the time you read it.
-  const [sent, setReminders] = useState<Array<Reminder>>([]);
-  // Undone since: there is nothing to record any more.
-  const undoneSince = useUndoneSince();
-  const reminders = sent.filter((r) => !undoneSince(r.payback, r.at));
+  const reminders = useSplitwiseReminders();
   // Saved from the sheet: it closes a moment later, and would hand focus back to "Change".
   const savedInSheet = useRef<string | null>(null);
   const [picking, setPicking] = useState<MoneyToPlace | null>(null);
@@ -90,7 +77,7 @@ export function MoneyToPlaceCards({
 
   const put = (
     { payback }: MoneyToPlace,
-    to: "splitwise" | (TxKey & { name: string }),
+    to: Destination,
     amount: number,
     onSaved?: () => void,
   ) => {
@@ -114,11 +101,7 @@ export function MoneyToPlaceCards({
           );
           const groups = result.splitwise ?? [];
           toRemind.current = groups.length > 0;
-          if (groups.length > 0)
-            setReminders((all) => [
-              ...all,
-              { id: (all.at(-1)?.id ?? 0) + 1, payback, at: Date.now(), groups },
-            ]);
+          if (groups.length > 0) addReminder(queryClient, payback, groups);
           onSaved?.();
         },
       },
@@ -174,7 +157,7 @@ export function MoneyToPlaceCards({
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setReminders((all) => all.filter((x) => x.id !== r.id));
+                      removeReminder(queryClient, r.id);
                       // This button goes: the keyboard moves on to the cards.
                       requestAnimationFrame(() => focusFrom(""));
                     }}
@@ -248,7 +231,7 @@ function Card({
 }: {
   item: MoneyToPlace;
   busy: boolean;
-  onPut: (to: "splitwise" | (TxKey & { name: string }), amount: number) => void;
+  onPut: (to: Destination, amount: number) => void;
   onChange: () => void;
   onDismiss: () => void;
   onDetails: () => void;
@@ -382,6 +365,16 @@ function Card({
                     </span>{" "}
                     on {suggestion.bill.name}, but your bank hasn't confirmed that payment yet. Wait
                     for it, or choose another payment.
+                  </>
+                )}
+                {suggestion.to === "no-rate" && (
+                  <>
+                    {contact} owes{" "}
+                    <span className="font-figure">
+                      {money(suggestion.bill.open, suggestion.bill.currency)}
+                    </span>{" "}
+                    on {suggestion.bill.name}, but there is no exchange rate for the day this money
+                    came.
                   </>
                 )}
                 {suggestion.to === "nothing" && <>{contact} owes you nothing. What was this for?</>}

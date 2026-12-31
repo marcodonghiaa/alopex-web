@@ -187,6 +187,27 @@ describe("place_payback on a payment", () => {
       owed_settled: false,
     });
   });
+  it("undo keeps the own part Splitwise gave the bill since", async () => {
+    await seed(row("bar"), payback("pay", 12));
+    await onBill("bar");
+    await c
+      .from("transactions")
+      .update({ import_batch_id: "b", personal_amount: 10 })
+      .eq("entry_reference", "bar");
+    await undo();
+    expect(await bill("bar")).toMatchObject({ personal_amount: 10 });
+  });
+  it("undo leaves a bill alone that is now smaller than what the others owe", async () => {
+    await seed(row("bar", { personal_amount: 10, owed_by: "Ben" }), payback("pay", 5));
+    await onBill("bar");
+    expect(await bill("bar")).toMatchObject({ personal_amount: 5 });
+    await c
+      .from("transactions")
+      .update({ import_batch_id: "b", amount: 20, personal_amount: 0 })
+      .eq("entry_reference", "bar");
+    await undo();
+    expect(await bill("bar")).toMatchObject({ personal_amount: 0, owed_by: "Ben, Nora" });
+  });
   it("stops at what fits, and uses the rate of the day the payback came", async () => {
     await seed(row("diner", { currency: "USD" }), payback("pay", 30));
     expect(await onBill("diner", 21)).toBe("That is more than fits on this payment");

@@ -36,8 +36,8 @@ export interface OpenBill extends TxKey {
   /** In the bill's own currency. */
   open: number;
   currency: string;
-  /** `open` in the payback's currency, on the day the payback came. */
-  value: number;
+  /** `open` in the payback's currency, on the day the payback came; null without an exchange rate. */
+  value: number | null;
   /** The bank has not booked this bill yet, so it cannot take money. */
   pending: boolean;
 }
@@ -73,12 +73,17 @@ async function fetchRates(wanted: Array<{ currency: string; day: string }>): Pro
   return (currency, day) => (currency === "EUR" ? 1 : (rates.get(id(currency, day)) ?? null));
 }
 
+/** What one unit of the payback's currency is in `currency` on the day the payback came. */
+function rateTo(currency: string, payback: Unplaced, rate: RateOf): number | null {
+  if (currency === payback.currency) return 1;
+  const from = rate(payback.currency, payback.booking_date);
+  const to = rate(currency, payback.booking_date);
+  return from === null || to === null ? null : from / to;
+}
 /** An amount in the payback's currency on the day it came, or null without a rate. */
 function valueIn(amount: number, currency: string, payback: Unplaced, rate: RateOf): number | null {
-  if (currency === payback.currency) return amount;
-  const from = rate(currency, payback.booking_date);
-  const to = rate(payback.currency, payback.booking_date);
-  return from === null || to === null ? null : cents((amount * from) / to) / 100;
+  const per = rateTo(currency, payback, rate);
+  return per === null ? null : cents(amount / per) / 100;
 }
 const ratesNeeded = (payback: Unplaced, currencies: Array<string>) =>
   currencies
@@ -134,23 +139,18 @@ export async function fetchMoneyToPlace(): Promise<Array<MoneyToPlace>> {
   );
   return paybacks.map((payback) => ({
     payback,
-    bills: owedBy(payback).flatMap((s) => {
-      const value = valueIn(s.open, s.currency, payback, rate);
+    bills: owedBy(payback).map((s) => {
       const payment = paymentOf.get(txId(s))!;
-      // Without a rate it can't be compared, and the database refuses it.
-      if (value === null) return [];
-      return [
-        {
-          account_uid: s.account_uid,
-          entry_reference: s.entry_reference,
-          name: nameOf(payment.creditor_name),
-          booking_date: s.booking_date,
-          open: s.open,
-          currency: s.currency,
-          value,
-          pending: payment.pending === true,
-        },
-      ];
+      return {
+        account_uid: s.account_uid,
+        entry_reference: s.entry_reference,
+        name: nameOf(payment.creditor_name),
+        booking_date: s.booking_date,
+        open: s.open,
+        currency: s.currency,
+        value: valueIn(s.open, s.currency, payback, rate),
+        pending: payment.pending === true,
+      };
     }),
   }));
 }
@@ -161,6 +161,8 @@ export type Suggestion =
   | { to: "splitwise"; amount: number }
   /** Everything this person owes waits for the bank. */
   | { to: "waiting"; bill: OpenBill }
+  /** Without an exchange rate the bill can't be compared, and the database refuses it. */
+  | { to: "no-rate"; bill: OpenBill }
   | { to: "nothing" };
 
 /**
@@ -168,10 +170,12 @@ export type Suggestion =
  * because the rest would lower the user's own part. Then Splitwise, as in the database.
  */
 export function suggestPlace({ payback, bills }: MoneyToPlace): Suggestion {
-  const ready = bills.filter((b) => !b.pending);
-  const bill = ready.find((b) => cents(b.value) === cents(payback.not_placed)) ?? ready[0];
-  if (bill) return { to: "bill", bill, amount: Math.min(bill.value, payback.not_placed) };
+  const ready = bills.flatMap((b) => (b.pending || b.value === null ? [] : [{ b, v: b.value }]));
+  const best = ready.find(({ v }) => cents(v) === cents(payback.not_placed)) ?? ready[0];
+  if (best) return { to: "bill", bill: best.b, amount: Math.min(best.v, payback.not_placed) };
   if (payback.to_splitwise > 0) return { to: "splitwise", amount: payback.to_splitwise };
+  const booked = bills.find((b) => !b.pending);
+  if (booked) return { to: "no-rate", bill: booked };
   return bills[0] ? { to: "waiting", bill: bills[0] } : { to: "nothing" };
 }
 
@@ -187,6 +191,8 @@ export interface PlaceOption extends TxKey {
   /** The same two in the payback's currency; null without an exchange rate. */
   openValue: number | null;
   mineValue: number | null;
+  /** What one unit of the payback's currency is in the payment's; null without an exchange rate. */
+  rate: number | null;
 }
 
 /** How many payments the picker lists: the newest, or the newest that match the search. */
@@ -265,8 +271,9 @@ export async function fetchPlaceOptions(
         currency: r.currency,
         open: open?.open ?? 0,
         mine,
-        openValue: open?.value ?? 0,
+        openValue: open ? open.value : 0,
         mineValue: valueIn(mine, r.currency, payback, rate),
+        rate: rateTo(r.currency, payback, rate),
       },
     ];
   });
@@ -281,8 +288,9 @@ export async function fetchPlaceOptions(
 
 /** What putting `amount` (null: can't be read) on this payment does, as place_payback works it out. */
 export function placePlan(left: number, option: PlaceOption, amount: number | null) {
-  const { openValue, mineValue, open, mine } = option;
-  if (openValue === null || mineValue === null) return { problem: "no-rate" as const };
+  const { openValue, mineValue, open, mine, rate } = option;
+  if (openValue === null || mineValue === null || rate === null)
+    return { problem: "no-rate" as const };
   const most = Math.min(cents(left), cents(openValue) + cents(mineValue)) / 100;
   if (amount === null || amount <= 0) return { problem: "amount" as const, most };
   if (cents(amount) > cents(most)) return { problem: "too-much" as const, most };
@@ -290,14 +298,19 @@ export function placePlan(left: number, option: PlaceOption, amount: number | nu
   const extra = cents(amount) - onShare;
   // The full value pays exactly all of it; a part is converted.
   const part = (sent: number, value: number, all: number) =>
-    sent >= cents(value) ? all : Math.min(cents((all * sent) / cents(value)) / 100, all);
+    sent >= cents(value) ? all : Math.min(Math.round(sent * rate) / 100, all);
+  const paid = onShare > 0 ? part(onShare, openValue, open) : 0;
+  const lowered = extra > 0 ? part(extra, mineValue, mine) : 0;
+  // Worth less than a cent there: the database refuses it.
+  if ((onShare > 0 && paid <= 0) || (extra > 0 && lowered <= 0))
+    return { problem: "too-little" as const, most };
   return {
     problem: null,
     most,
     /** What of the person's debt this pays, in the payment's currency. */
-    paid: onShare > 0 ? part(onShare, openValue, open) : 0,
+    paid,
     /** What the user's own part becomes, in the payment's currency; null when it stays. */
-    mine: extra > 0 ? (cents(mine) - cents(part(extra, mineValue, mine))) / 100 : null,
+    mine: extra > 0 ? (cents(mine) - cents(lowered)) / 100 : null,
     left: (cents(left) - cents(amount)) / 100,
   };
 }

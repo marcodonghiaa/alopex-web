@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   configure,
   fireEvent,
@@ -89,8 +90,12 @@ const owes = (...rows: Array<Record<string, unknown>>) =>
   c.from("splitwise_balances").insert(rows as never);
 /** Opens the page afresh, as after a reload. */
 const visit = () => {
-  cleanup();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  comeBack();
+};
+/** Leaves the page and opens it again, without a reload. */
+const comeBack = () => {
+  cleanup();
   render(
     <QueryClientProvider client={queries}>
       <Page />
@@ -474,5 +479,115 @@ describe("Money to place", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Record in Splitwise" })).toBeNull(),
     );
+    // The app forgets a finished undo after some minutes: the reminder must not come back then.
+    act(() => queries.getMutationCache().clear());
+    expect(screen.queryByRole("region", { name: "Record in Splitwise" })).toBeNull();
+    comeBack();
+    await screen.findByRole("heading", { name: /^Split bills/ });
+    expect(screen.queryByRole("region", { name: "Record in Splitwise" })).toBeNull();
+  });
+
+  it("keeps the Splitwise reminder when you look at another page and come back", async () => {
+    await owes(splitwise("Anna", "Casa", 5));
+    await seed(payback("anna", "Anna", 5));
+    visit();
+    await press(await card(/from Anna/), "Send €5.00 to Splitwise");
+    await screen.findByRole("region", { name: "Record in Splitwise" });
+    comeBack();
+    const reminder = await screen.findByRole("region", { name: "Record in Splitwise" });
+    expect(reminder).toHaveTextContent("Anna paid you €5.00 in Casa");
+    await press(reminder, "Done");
+    comeBack();
+    await screen.findByRole("heading", { name: /^Split bills/ });
+    expect(screen.queryByRole("region", { name: "Record in Splitwise" })).toBeNull();
+  });
+
+  it("shows for a part in another currency exactly what is saved", async () => {
+    await c.from("fx_rates").delete().eq("currency", "HUF");
+    await c
+      .from("fx_rates")
+      .insert([{ currency: "HUF", date: "2026-10-01", rate_to_eur: 0.002534 }] as never);
+    await seed(row("Etterem", { amount: 1000, currency: "HUF" }), payback("carla", "Carla", 2));
+    visit();
+    const sheet = await choose(/from Carla/, "Choose a payment");
+    await press(await within(sheet).findByRole("list", { name: "Payments" }), /^Etterem/);
+    const amount = within(sheet).getByRole("textbox", { name: /^Amount/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "1");
+    // 1 / 0.002534 = 394.63. Forints show without decimals.
+    expect(sheet).toHaveTextContent(/from HUF\s1,000 to HUF\s605\./);
+    await press(sheet, "Put €1.00 here");
+    await waitFor(async () =>
+      expect(await bill("Etterem")).toMatchObject({ personal_amount: 605.37 }),
+    );
+  });
+
+  it("never says someone owes nothing when only the exchange rate is missing", async () => {
+    await c.from("fx_rates").delete().eq("currency", "USD");
+    await seed(
+      row("Diner", { currency: "USD", personal_amount: 20, owed_by: "Ben" }),
+      payback("ben", "Ben", 8),
+    );
+    visit();
+    const ben = await card(/from Ben/);
+    expect(ben).toHaveTextContent("Ben owes US$20.00 on Diner, but there is no exchange rate");
+    expect(ben).not.toHaveTextContent("owes you nothing");
+    const sheet = await choose(/from Ben/, "Choose a payment");
+    await press(await within(sheet).findByRole("list", { name: "Payments" }), /^Diner/);
+    expect(sheet).toHaveTextContent("There is no exchange rate for the day this money came");
+    expect(within(sheet).getByRole("button", { name: "Put it here" })).toBeDisabled();
+  });
+
+  it("says when a part of a debt is paid, and asks again about an unclear number", async () => {
+    await seed(row("Osteria", { personal_amount: 20, owed_by: "Ben" }), payback("ben", "Ben", 8));
+    visit();
+    const sheet = await choose(/from Ben/, "Change");
+    await press(await within(sheet).findByRole("list", { name: "Payments" }), /^Osteria/);
+    expect(sheet).toHaveTextContent("€8.00 pays part of the €20.00 Ben owes here.");
+    const amount = within(sheet).getByRole("textbox", { name: /^Amount/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "1,250");
+    expect(within(sheet).getByRole("button", { name: /^Put/ })).toBeDisabled();
+    expect(sheet).toHaveTextContent('"1,250" could mean 1250 or 1.25');
+  });
+
+  it("says so when you have no payment to put it on", async () => {
+    await seed(payback("carla", "Carla", 5));
+    visit();
+    const sheet = await choose(/from Carla/, "Choose a payment");
+    expect(await within(sheet).findByText("You have no payment this can go on.")).toBeTruthy();
+  });
+
+  it("offers to try again when your payments can't be read", async () => {
+    await seed(row("Cinema"), payback("carla", "Carla", 5));
+    visit();
+    await card(/from Carla/);
+    const read = vi.spyOn(c, "from").mockImplementation(() => {
+      throw new Error("down");
+    });
+    const sheet = await choose(/from Carla/, "Choose a payment");
+    expect(await within(sheet).findByText("Couldn't load your payments.")).toBeTruthy();
+    read.mockRestore();
+    await press(sheet, "Try again");
+    expect(await within(sheet).findByRole("button", { name: /^Cinema/ })).toBeTruthy();
+  });
+
+  it("says why when the money can't be placed, and keeps the card", async () => {
+    const failed = vi.spyOn(toast, "error");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await seed(row("Osteria", { personal_amount: 20, owed_by: "Ben" }), payback("ben", "Ben", 8));
+    visit();
+    const ben = await card(/from Ben/);
+    // Since the page was read, the payment turned out to be a transfer.
+    await c.from("transactions").update({ flow_type: "transfer" }).eq("entry_reference", "Osteria");
+    await press(ben, "Put €8.00 on Osteria");
+    await waitFor(() =>
+      expect(failed).toHaveBeenCalledWith("Couldn't place this money", {
+        description: "This payment cannot take money from a payback",
+      }),
+    );
+    expect(await card(/from Ben/)).toHaveTextContent("€8.00 from Ben");
+    expect(await uses()).toEqual([]);
+    vi.restoreAllMocks();
   });
 });
