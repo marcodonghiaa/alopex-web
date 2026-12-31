@@ -428,7 +428,8 @@ export function SplitEditor({
         align="end"
         side={side}
         aria-label="Split this payment"
-        className="w-80 max-w-[calc(100vw-2rem)] space-y-3 p-3"
+        // The bottom padding keeps the amount being typed above the fixed Clear and Save row.
+        className="w-80 max-w-[calc(100vw-2rem)] scroll-pb-20 space-y-3 p-3"
         // Escape while typing a new name cancels the name, not the whole popover.
         onEscapeKeyDown={(e) => {
           if (newName === null) return;
