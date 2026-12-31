@@ -683,11 +683,14 @@ type PaybackVars = {
   announce?: (result: PaybackResult) => void;
 };
 const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACKS_KEY];
-/** `bills`: also what an open picker shows. Off after saving: a saved payment has none to pick. */
-function refetchPayback(queryClient: QueryClient, bills = true) {
+/** `saved`: a payment that just became a payback. The database refuses to list bills for it. */
+function refetchPayback(queryClient: QueryClient, saved?: TxKey) {
   refetchFlows(queryClient);
-  for (const k of bills ? [...PAYBACK_KEYS, PAYBACK_BILLS_KEY] : PAYBACK_KEYS)
-    void queryClient.invalidateQueries({ queryKey: [k] });
+  for (const k of PAYBACK_KEYS) void queryClient.invalidateQueries({ queryKey: [k] });
+  void queryClient.invalidateQueries({
+    queryKey: [PAYBACK_BILLS_KEY],
+    predicate: (q) => !saved || q.queryKey[1] !== txId(saved),
+  });
 }
 
 /**
@@ -755,7 +758,8 @@ export function useApplyPaybackMutation(queryClient: QueryClient) {
     },
     onSuccess: (result, { announce }) => announce(result),
     onError: (error) => saveFailed("Couldn't save", error),
-    onSettled: (_result, error) => refetchPayback(queryClient, error !== null),
+    onSettled: (_result, error, { payment }) =>
+      refetchPayback(queryClient, error ? undefined : payment),
   });
 }
 

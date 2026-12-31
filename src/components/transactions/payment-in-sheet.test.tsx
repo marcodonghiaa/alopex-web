@@ -480,13 +480,18 @@ describe("The payment's details", () => {
     expect(screen.getByRole("button", { name: "Undo payback" })).toBeEnabled();
   });
 
-  it("does not undo blindly when what changes can't load", async () => {
+  it.each(["payback_uses", "payer_links"])("does not undo blindly without %s", async (missing) => {
     await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
     const from = c.from.bind(c) as (table: string) => unknown;
-    c.from = ((table: string) => {
-      if (table === "payback_uses") throw new Error("offline");
-      return from(table);
-    }) as never;
+    // The database answers with an error, like a refused read.
+    const failed = Promise.resolve({ data: null, error: { message: "offline" } });
+    const refused: Record<string, unknown> = {
+      select: () => refused,
+      eq: () => refused,
+      order: () => failed,
+      maybeSingle: () => failed,
+    };
+    c.from = ((table: string) => (table === missing ? refused : from(table))) as never;
     show();
     await press("Undo payback");
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what this changes");
