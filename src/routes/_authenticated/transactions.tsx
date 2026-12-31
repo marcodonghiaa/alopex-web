@@ -60,6 +60,8 @@ import {
 } from "@/lib/transactions";
 import { BulkCategoryPicker } from "@/components/transactions/pickers";
 import { TransfersSection } from "@/components/transactions/transfers-section";
+import { PaymentInSheet, type OpenPayment } from "@/components/transactions/payment-in-sheet";
+import { fetchPaybacks, PAYBACKS_KEY } from "@/lib/payback-query";
 import { ReviewSection } from "@/components/transactions/review-section";
 import { UncountedCredits } from "@/components/transactions/uncounted-credits";
 import { isDue, isAnswered, isWaiting, unexplainedCreditsQuery } from "@/lib/unexplained-credits";
@@ -392,6 +394,14 @@ function TransactionsPage({
   });
   const transfers = transfersQuery.data ?? [];
 
+  // Which transfers are money paid back to you, and by whom.
+  const paybacksQuery = useQuery({
+    queryKey: [PAYBACKS_KEY],
+    queryFn: fetchPaybacks,
+    staleTime: 60_000,
+  });
+  const [openPayment, setOpenPayment] = useState<OpenPayment | null>(null);
+
   const pairsQuery = useQuery({
     queryKey: ["transfer-pairs"],
     queryFn: fetchSuggestedPairs,
@@ -437,7 +447,7 @@ function TransactionsPage({
   const stale = txQuery.isPlaceholderData || sharesQuery.isPlaceholderData;
   const txLoading = txQuery.isPending || stale;
 
-  const extraError = [sharesQuery, accountsQuery, transfersQuery, creditsQuery].find(
+  const extraError = [sharesQuery, accountsQuery, transfersQuery, creditsQuery, paybacksQuery].find(
     (q) => q.isError,
   )?.error;
 
@@ -1208,8 +1218,11 @@ function TransactionsPage({
           pairIdOf={pairIdOf}
           savingPair={resolvePair.isPending ? resolvePair.variables.pairId : undefined}
           onResolvePair={(pairId, keep) => resolvePair.mutate({ pairId, keep })}
+          paybacks={paybacksQuery.data}
+          onOpen={setOpenPayment}
         />
       )}
+      <PaymentInSheet payment={openPayment} onClose={() => setOpenPayment(null)} />
     </div>
   );
 }

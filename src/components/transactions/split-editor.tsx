@@ -10,7 +10,7 @@ import {
   equalSplit,
   fetchBillSplit,
   money,
-  NO_NAME,
+  nameProblem,
   personKey,
   splitProblem,
   togglePerson,
@@ -44,14 +44,6 @@ const readTyped = (typed: Typed): SplitEntry => ({
   mine: parseOwed(typed.mine),
   shares: typed.shares.map((s) => ({ person: s.person, amount: parseOwed(s.text) })),
 });
-
-/** Why the database can't keep this name, or null. */
-const nameProblem = (name: string): string | null => {
-  if (name.includes(",")) return "One name at a time, without a comma.";
-  if ([...name].length > 100) return "A name can have up to 100 characters.";
-  if (personKey(name) === personKey(NO_NAME)) return "Type the person's name.";
-  return null;
-};
 
 function AmountField({
   label,
@@ -237,7 +229,7 @@ function SplitForm({
         <p className="text-xs text-muted-foreground">
           Already paid: <span className="font-figure">{paidList}</span>.{" "}
           {start.byPayback
-            ? "This split can't be cleared while a payback counts on it."
+            ? "This split can't be cleared while a payback counts on it. To undo the payback, open it under Transfers."
             : "To clear this split, first reopen it on Who owes you."}
         </p>
       )}
@@ -322,7 +314,7 @@ function SplitForm({
 // in your spending, and each named person owes their own amount (Splitwise page, "Who owes you").
 // contacts = names used on past splits, offered as pills; "+ New" adds one.
 function SplitPanel(
-  props: Omit<Parameters<typeof SplitForm>[0], "start" | "canClear"> & { tx: TransactionRow },
+  props: Omit<Parameters<typeof SplitForm>[0], "start" | "canClear"> & { tx: SplitTx },
 ) {
   const { tx, full } = props;
   const split = isSplit(tx);
@@ -370,24 +362,39 @@ function SplitPanel(
     return (
       <p className="text-sm">
         {saved.data.byPayback
-          ? "A payback settled this split, so it can't be changed while that payback counts on it."
+          ? "A payback settled this split. To change it, first undo that payback: open it under Transfers."
           : "This split is settled. Reopen it on Who owes you to change it."}
       </p>
     );
   return <SplitForm {...props} start={saved.data} canClear />;
 }
 
+/** What the editor needs of a payment. */
+export type SplitTx = Pick<
+  TransactionRow,
+  | "entry_reference"
+  | "account_uid"
+  | "amount"
+  | "currency"
+  | "creditor_name"
+  | "credit_debit_indicator"
+  | "personal_amount"
+>;
+
 export function SplitEditor({
   tx,
   onSave,
   saving,
   contacts = [],
+  action,
 }: {
-  tx: TransactionRow;
+  tx: SplitTx;
   /** null: the payment is all yours again. */
   onSave: (split: SplitParts | null) => void;
   saving: boolean;
   contacts?: Array<string> | undefined;
+  /** Outside the transaction's own sheet: a button that says this, instead of the amount owed. */
+  action?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState<string | null>(null);
@@ -411,17 +418,21 @@ export function SplitEditor({
         <button
           ref={trigger}
           type="button"
-          aria-label={`Split ${cleanMerchantName(tx.creditor_name) ?? "transaction"}`}
+          aria-label={`${action ? `${action}:` : "Split"} ${cleanMerchantName(tx.creditor_name) ?? "transaction"}`}
           data-quick="split"
           disabled={saving}
           className="-m-2 inline-flex min-h-11 cursor-pointer items-center p-2 disabled:opacity-60"
         >
-          <SheetValue>
-            {isSplit(tx)
-              ? // Money in can't be owed to me: only part of it is mine.
-                `${moneyIn ? "Not mine" : "Owed"} ${formatMoney(full - myShare(tx), currency)}`
-              : "Add"}
-          </SheetValue>
+          {action ? (
+            <span className="text-xs font-medium underline underline-offset-2">{action}</span>
+          ) : (
+            <SheetValue>
+              {isSplit(tx)
+                ? // Money in can't be owed to me: only part of it is mine.
+                  `${moneyIn ? "Not mine" : "Owed"} ${formatMoney(full - myShare(tx), currency)}`
+                : "Add"}
+            </SheetValue>
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent

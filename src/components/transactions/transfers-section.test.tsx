@@ -118,4 +118,22 @@ describe("TransfersSection", () => {
       (screen.getByRole("button", { name: "Not a transfer" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
+
+  // fails_when=a payback can be counted as income from the list, which would leave its bills paid
+  it("offers no 'Count as income' while it isn't known which payments are paybacks", () => {
+    const row = transfer({ credit_debit_indicator: "CRDT", signed_amount_eur: 25 });
+    const section = (paybacks?: Map<string, string>) => (
+      <TransfersSection
+        rows={[row]}
+        savingId={undefined}
+        onRestore={vi.fn()}
+        onOpen={vi.fn()}
+        paybacks={paybacks}
+      />
+    );
+    const { rerender } = render(section());
+    expect(screen.queryByRole("button", { name: "Count as income" })).toBeNull();
+    rerender(section(new Map()));
+    expect(screen.getByRole("button", { name: "Count as income" })).toBeTruthy();
+  });
 });

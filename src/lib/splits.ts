@@ -328,6 +328,14 @@ export async function fetchBillSplit(tx: TxKey, full: number): Promise<BillSplit
 /** What the database calls a share nobody was named for. */
 export const NO_NAME = "Not assigned";
 
+/** Why the database can't keep this name, or null. */
+export const nameProblem = (name: string): string | null => {
+  if (name.includes(",")) return "One name at a time, without a comma.";
+  if ([...name].length > 100) return "A name can have up to 100 characters.";
+  if (personKey(name) === personKey(NO_NAME)) return "Type the person's name.";
+  return null;
+};
+
 export interface SplitPerson {
   name: string;
   rows: Array<SplitRow>;

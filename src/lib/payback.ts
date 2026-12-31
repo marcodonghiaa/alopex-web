@@ -417,6 +417,12 @@ export interface PickedShare {
   amount: number | null;
 }
 
+/** One bill as apply_payback takes it. */
+export interface PaybackSent extends TxKey {
+  amount: number;
+  paid_in_full: boolean;
+}
+
 /**
  * What saving these amounts does: what is wrong with them, what fits no bill, and whether to ask
  * "Did Anna pay in full?" (another currency and at most 3% apart, as apply_payback allows).
@@ -453,11 +459,11 @@ export function paybackPlan(total: number, currency: string, picked: Array<Picke
     notPlaced: Math.max(extra, 0) / 100,
     ask,
     /** The list apply_payback takes: never a bill with nothing on it. */
-    send: (paidInFull: boolean) =>
+    send: (paidInFull: boolean): Array<PaybackSent> =>
       used.map((p) => ({
         account_uid: p.share.account_uid,
         entry_reference: p.share.entry_reference,
-        amount: p.amount,
+        amount: p.amount ?? 0,
         paid_in_full: paidInFull && ask !== null && off.includes(p),
       })),
   };

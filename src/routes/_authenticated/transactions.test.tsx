@@ -44,6 +44,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         "not",
         "update",
         "maybeSingle",
+        "single",
       ]) {
         q[m] = () => q;
       }
@@ -1821,11 +1822,19 @@ describe("Money not counted yet on Activity", () => {
     expect(paybacks()).toHaveLength(2);
   });
 
+  // Asks first: the button lists what changes, and the second press undoes it.
+  const undoPayback = async () => {
+    await click("Undo payback");
+    expect(await screen.findByRole("list", { name: "What changes" })).toBeTruthy();
+    expect(paybacks()).toEqual([]);
+    await click("Undo payback");
+  };
+
   it("undoes a payback once, however often the button is pressed before the list reloads", async () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
     // The list reloads with the row still in it, as a slow reload leaves it on screen.
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(paybacks()).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 50));
     await click("Undo payback");
@@ -1835,7 +1844,7 @@ describe("Money not counted yet on Activity", () => {
   it("takes the message's Undo away once the payback is undone in the list", async () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith("payback:tr|c1"));
   });
 
@@ -1843,7 +1852,7 @@ describe("Money not counted yet on Activity", () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
     failRpc.add("undo_payback");
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastDismiss).not.toHaveBeenCalled();
     expect(
@@ -1857,7 +1866,7 @@ describe("Money not counted yet on Activity", () => {
     const row = screen.getByRole("listitem", { name: /€80.00/ });
     expect(row).toHaveTextContent("Payback");
     expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
-    await userEvent.click(within(row).getByRole("button", { name: "Undo payback" }));
+    await undoPayback();
     await waitFor(() =>
       expect(paybacks()).toEqual([
         ["undo_payback", { p_account: "tr", p_ref: "c1", p_forget: false }],
