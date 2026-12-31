@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { queryWrapper } from "@/test/query-wrapper";
 import { Toaster } from "@/components/ui/sonner";
@@ -344,6 +344,53 @@ describe("Which bills it paid", () => {
   });
 
   // protects=no second read of the bills once saved: the database refuses it ("already checked")
+  // protects=a double click never shows an error for something that worked; fails_when=the second
+  // click, before the screen draws again, waits in line and is refused: "Payment not found"
+  it("saves and undoes once on a double click", async () => {
+    await seed(bill("a", "Bar"), credit(20));
+    const rpc = vi.spyOn(c, "rpc");
+    const calls = (name: string) => rpc.mock.calls.filter(([fn]) => String(fn) === name).length;
+    const twice = async (name: string) => {
+      const button = await screen.findByRole("button", { name });
+      act(() => {
+        button.click();
+        button.click();
+      });
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    await pickNora();
+    await twice("Save payback");
+    expect(calls("apply_payback")).toBe(1);
+    expect(await open("a")).toBe(0);
+    cleanup();
+    show();
+    await press("Undo payback");
+    await screen.findByRole("list", { name: "What changes" });
+    await twice("Undo payback");
+    expect(calls("undo_payback")).toBe(1);
+    expect(await open("a")).toBe(20);
+    expect(screen.queryByText("Couldn't undo")).toBeNull();
+  });
+
+  it("lets you press Undo again after it failed", async () => {
+    await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
+    const real = c.rpc.bind(c) as unknown as (f: string, a?: unknown) => Promise<unknown>;
+    let fail = true;
+    vi.spyOn(c, "rpc").mockImplementation(((fn: string, args?: unknown) => {
+      if (fn !== "undo_payback" || !fail) return real(fn, args);
+      fail = false;
+      return Promise.resolve({ data: null, error: new Error("No connection") });
+    }) as never);
+    show();
+    await press("Undo payback");
+    await screen.findByRole("list", { name: "What changes" });
+    await press("Undo payback");
+    expect(await screen.findByText("Couldn't undo")).toBeTruthy();
+    await press("Undo payback");
+    await waitFor(async () => expect(await payment()).toMatchObject({ payback_contact: null }));
+  });
+
   it("does not ask for the bills again after saving", async () => {
     await seed(bill("a", "Bar"), credit(20));
     const rpc = vi.spyOn(c, "rpc");

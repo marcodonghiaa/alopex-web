@@ -42,6 +42,8 @@ export function MoneyToPlaceCards({
   // so the same money can't be answered twice.
   const [answeredList, setAnsweredList] = useState<Array<MoneyToPlace> | null>(null);
   const busy = place.isPending || dismiss.isPending || answeredList === items;
+  // Two clicks before the screen draws again would both save: only the first one counts.
+  const saving = useRef(false);
   // Kept here, above the cards: the card that caused a reminder is gone by the time you read it.
   const reminders = useSplitwiseReminders();
   // Saved from the sheet: it closes a moment later, and would hand focus back to "Change".
@@ -75,13 +77,18 @@ export function MoneyToPlaceCards({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focusFrom reads the page as it is now
   }, [answered, busy, afterLast]);
 
+  const settled = (payback: TxKey) => {
+    saving.current = false;
+    setAnswered(txId(payback));
+  };
   const put = (
     { payback }: MoneyToPlace,
     to: Destination,
     amount: number,
     onSaved?: () => void,
   ) => {
-    if (busy) return;
+    if (busy || saving.current) return;
+    saving.current = true;
     place.mutate(
       {
         payback,
@@ -105,11 +112,12 @@ export function MoneyToPlaceCards({
           onSaved?.();
         },
       },
-      { onSettled: () => setAnswered(txId(payback)) },
+      { onSettled: () => settled(payback) },
     );
   };
   const stopAsking = ({ payback }: MoneyToPlace) => {
-    if (busy) return;
+    if (busy || saving.current) return;
+    saving.current = true;
     dismiss.mutate(
       {
         payback,
@@ -120,7 +128,7 @@ export function MoneyToPlaceCards({
           );
         },
       },
-      { onSettled: () => setAnswered(txId(payback)) },
+      { onSettled: () => settled(payback) },
     );
   };
 
@@ -203,12 +211,14 @@ export function MoneyToPlaceCards({
         item={picking}
         saving={busy}
         onClose={() => setPicking(null)}
-        onPlace={(item, option, amount) =>
+        onPlace={(item, option, amount) => {
+          // Saved already, and sliding away: its button is still on screen.
+          if (picking === null) return;
           put(item, option, amount, () => {
             savedInSheet.current = txId(item.payback);
             setPicking(null);
-          })
-        }
+          });
+        }}
         onClosed={(e) => {
           if (savedInSheet.current === null) return;
           e.preventDefault();

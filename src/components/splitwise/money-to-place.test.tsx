@@ -109,6 +109,12 @@ const card = async (name: RegExp) =>
     .closest("li")!;
 const press = async (el: HTMLElement, name: string | RegExp) =>
   userEvent.click(within(el).getByRole("button", { name }));
+/** Two clicks before the screen draws again, as in a fast double click. */
+const twice = (button: HTMLElement) =>
+  act(() => {
+    button.click();
+    button.click();
+  });
 const uses = async () => (await c.from("payback_uses").select("kind, amount")).data!;
 const bill = async (ref: string) =>
   (
@@ -264,6 +270,49 @@ describe("Money to place", () => {
     await userEvent.keyboard("{Enter}");
     await new Promise((r) => setTimeout(r, 200));
     expect(await uses()).toMatchObject([{ kind: "extra", amount: 3 }]);
+  });
+
+  // protects=one tap meant, one save; fails_when=a second click before the screen draws again waits
+  // in line and places the same amount once more, as a double click did on a real database
+  it("a double click on Put saves once, in the sheet and on the card", async () => {
+    await seed(
+      row("Osteria", { personal_amount: 37, owed_by: "Ada" }),
+      row("Cinema"),
+      payback("ben", "Ben", 8),
+      payback("ada", "Ada", 9),
+    );
+    visit();
+    const sheet = await choose(/from Ben/, "Choose a payment");
+    await press(await within(sheet).findByRole("list", { name: "Payments" }), /^Cinema/);
+    const amount = within(sheet).getByRole("textbox", { name: /^Amount/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "3");
+    twice(within(sheet).getByRole("button", { name: "Put €3.00 here" }));
+    await waitFor(async () => expect(await card(/from Ben/)).toHaveTextContent("€5.00 from Ben"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await uses()).toMatchObject([{ kind: "extra", amount: 3 }]);
+    expect(await card(/from Ben/)).toHaveTextContent("€5.00 from Ben");
+
+    // The guard lets go: the next answer is saved, also once.
+    const calls = vi.spyOn(c, "rpc");
+    twice(within(await card(/from Ada/)).getByRole("button", { name: /^Put €3\.00/ }));
+    await waitFor(async () => expect(await card(/from Ada/)).toHaveTextContent("€6.00 from Ada"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(calls.mock.calls.filter(([fn]) => (fn as string) === "place_payback")).toHaveLength(1);
+  });
+
+  // protects=no false error after a good dismiss; fails_when=the second click dismisses it again
+  it("a double click on Dismiss asks the database once", async () => {
+    await seed(payback("ben", "Ben", 8));
+    visit();
+    await press(await card(/from Ben/), /^Stop asking/);
+    const calls = vi.spyOn(c, "rpc");
+    twice(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: /^Money to place/ })).toBeNull(),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    expect(calls.mock.calls.filter(([fn]) => (fn as string) === "dismiss_payback")).toHaveLength(1);
   });
 
   it("keeps the old amount's button off until the list is read again", async () => {

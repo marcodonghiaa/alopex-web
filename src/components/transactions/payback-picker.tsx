@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -353,27 +353,38 @@ function BillsForm({
     const amount = Math.min(shares[i]!.open_value, left);
     change(i, { on, text: on && amount > 0 ? amountText(amount) : "" });
   };
+  // Two clicks before the screen draws again would both save, and the second one fail.
+  const saving = useRef(false);
   const save = () => {
+    if (saving.current) return;
+    saving.current = true;
     const sent = plan.send(inFull === true);
-    apply.mutate({
-      payment,
-      contact: name,
-      shares: sent,
-      announce: (result) => {
-        toast.success(
-          appliedMessage(name, sent.length, result.not_placed, (v) => money(v, currency)),
-          {
-            id: paybackToastId(payment),
-            duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => undo.mutate({ payment, forget: result.linked }),
+    apply.mutate(
+      {
+        payment,
+        contact: name,
+        shares: sent,
+        announce: (result) => {
+          toast.success(
+            appliedMessage(name, sent.length, result.not_placed, (v) => money(v, currency)),
+            {
+              id: paybackToastId(payment),
+              duration: 10_000,
+              action: {
+                label: "Undo",
+                onClick: () => undo.mutate({ payment, forget: result.linked }),
+              },
             },
-          },
-        );
-        onSaved();
+          );
+          onSaved();
+        },
       },
-    });
+      {
+        onSettled: () => {
+          saving.current = false;
+        },
+      },
+    );
   };
 
   const editor = (bill: PickerBill, action: string) => (

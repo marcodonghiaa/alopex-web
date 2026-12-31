@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,21 @@ export function UndoPayback({
   onUndone?: () => void;
 }) {
   const undo = useUndoPaybackMutation(useQueryClient());
+  // Two clicks before the screen draws again would both undo, and the second one fail.
+  const started = useRef(false);
+  const confirm = () => {
+    if (started.current) return;
+    started.current = true;
+    undo.mutate(
+      { payment, forget: false },
+      {
+        onSuccess: () => onUndone?.(),
+        onError: () => {
+          started.current = false;
+        },
+      },
+    );
+  };
   const [asking, setAsking] = useState(false);
   const effects = useQuery({
     queryKey: ["payback-effects", txId(payment)],
@@ -62,7 +77,7 @@ export function UndoPayback({
         <Button
           // Off after a success too: the row stays until the list reloads, with nothing left to undo.
           disabled={!effects.data || undo.isPending || undo.isSuccess}
-          onClick={() => undo.mutate({ payment, forget: false }, { onSuccess: () => onUndone?.() })}
+          onClick={confirm}
         >
           {label}
         </Button>
