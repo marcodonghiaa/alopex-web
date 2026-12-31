@@ -1,7 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { GroupSummary } from "@/lib/import/splitwise-balances";
-import { NO_NAME, type SplitPerson } from "@/lib/splits";
-import { txId, type TxKey } from "@/lib/transactions";
+import { cleanMerchantName } from "@/lib/merchant-name";
+import { money, NO_NAME, personKey, type SplitPerson } from "@/lib/splits";
+import { formatBookingDateShort, txId, type TxKey } from "@/lib/transactions";
 import { txKey } from "@/lib/import/splitwise-match";
 
 /** A recent incoming payment nobody has checked yet (see payback_candidates in the backend). */
@@ -310,4 +311,249 @@ export function owesLine(d: Debtor, money: (eur: number) => string): string {
   if (d.onSplitwise < 0.01) return `owes you ${money(d.open)}`;
   if (bills < 0.01) return `owes you ${money(d.onSplitwise)} on Splitwise`;
   return `owes you ${money(bills)} in bills + ${money(d.onSplitwise)} on Splitwise`;
+}
+
+// ---------- "This is a payback": the payment, the person, the bills ----------
+
+/** An incoming payment with everything that decides whether it can be a payback. */
+export interface PaymentIn extends TxKey {
+  credit_debit_indicator: string | null;
+  amount: number;
+  currency: string;
+  booking_date: string | null;
+  creditor_name: string | null;
+  debtor_name: string | null;
+  remittance_info: string | null;
+  bank_transaction_code: string | null;
+  flow_type: string | null;
+  flow_source: string | null;
+  refund_of: string | null;
+  personal_amount: number | null;
+  import_batch_id: string | null;
+  own_counterparty: boolean | null;
+  credit_answer: string | null;
+  pending: boolean | null;
+  /** Who paid you back with it; "" when you said it is not a payback; null when nobody said. */
+  payback_contact: string | null;
+  /** The type it had before the payback, when that was set by hand or was a transfer. */
+  payback_prior_flow: string | null;
+  /** The money-in half of a transfer between own accounts that is sure. */
+  confirmed_transfer: boolean;
+}
+
+const OWN_MONEY = "This is your own money, moved between your accounts, so it can't be a payback.";
+
+/** Why this payment can't be a payback, in words, or null when it can. Mirrors can_be_payback. */
+export function notPaybackReason(p: PaymentIn): string | null {
+  if (p.credit_debit_indicator !== "CRDT") return "Only money in can be a payback.";
+  if (p.pending)
+    return "The bank hasn't confirmed this payment yet. You can mark it as a payback once it does.";
+  if (p.refund_of != null || !["income", "uncounted", "transfer"].includes(p.flow_type ?? "income"))
+    return "This is a refund, so it can't be a payback.";
+  if (p.personal_amount != null) return "This payment is split, so it can't be a payback.";
+  if (p.import_batch_id != null)
+    return "This payment is linked to a Splitwise expense, so it can't be a payback here.";
+  if (p.flow_source === "broker")
+    return "Your broker's CSV says what this money was, so it can't be a payback.";
+  if (p.credit_answer === "sold_investment")
+    return "You said this came from an investment you sold, so it can't be a payback.";
+  if (
+    p.own_counterparty ||
+    p.credit_answer === "own_money" ||
+    ["own_account", "pair"].includes(p.flow_source ?? "") ||
+    (p.flow_type === "transfer" && p.confirmed_transfer)
+  )
+    return OWN_MONEY;
+  if (!(p.amount > 0)) return "This payment has no amount, so it can't be a payback.";
+  return null;
+}
+
+/**
+ * Who can have paid: the people who owe you first (the one the bank's name looks like on top), then
+ * the other names you know. `unvalued` owe you on Splitwise in a currency with no euro rate.
+ */
+export function payersFrom(
+  debtors: Array<Debtor>,
+  contacts: Array<string>,
+  unvalued: Array<string>,
+  payer: string | null,
+): { owing: Array<Debtor>; others: Array<string> } {
+  const alike = (d: Debtor) => Number(namesLookAlike(payer, d.name));
+  const seen = new Set([personKey(NO_NAME), ...debtors.map((d) => personKey(d.name))]);
+  const others: Array<string> = [];
+  for (const name of [...unvalued, ...contacts]) {
+    const key = personKey(name);
+    if (!key || seen.has(key) || [...name.trim()].length > 100) continue;
+    seen.add(key);
+    others.push(name.trim());
+  }
+  return { owing: [...debtors].sort((a, b) => alike(b) - alike(a)), others };
+}
+
+/** What one person still owes on one bill, and how much of this payback the database puts on it. */
+export interface PaybackShare extends TxKey {
+  person: string;
+  booking_date: string | null;
+  /** The bill's currency: `open` is in it. */
+  currency: string;
+  open: number;
+  /** In the payment's currency, on the day it arrived. */
+  open_value: number;
+  amount: number;
+  ask_paid_in_full: boolean;
+}
+
+export interface PaybackPreview {
+  shares: Array<PaybackShare>;
+  not_placed: number;
+  currency: string;
+}
+
+const cents = (value: number): number => Math.round(value * 100);
+
+/** One bill as the user left it: null is an amount that can't be read, 0 a bill left out. */
+export interface PickedShare {
+  share: PaybackShare;
+  amount: number | null;
+}
+
+/**
+ * What saving these amounts does: what is wrong with them, what fits no bill, and whether to ask
+ * "Did Anna pay in full?" (another currency and at most 3% apart, as apply_payback allows).
+ * `picked` keeps the order of the preview.
+ */
+export function paybackPlan(total: number, currency: string, picked: Array<PickedShare>) {
+  const used = picked.filter((p) => p.amount !== 0);
+  const placed = used.reduce((sum, p) => sum + cents(p.amount ?? 0), 0);
+  const extra = cents(total) - placed;
+  let problem: string | null = null;
+  if (used.some((p) => p.amount === null || p.amount < 0)) problem = "Enter an amount for each bill.";
+  else if (used.some((p) => cents(p.amount!) > cents(p.share.open_value)))
+    problem = "That is more than is still open on the bill.";
+  else if (extra < 0)
+    problem = `That is ${money(-extra / 100, currency)} more than this payment.`;
+
+  // Bills in another currency paid in part; else, with money left over, the last bill paid.
+  const foreign = (p: PickedShare) => p.share.currency !== currency;
+  const last = used.at(-1);
+  const short = used.filter((p) => foreign(p) && cents(p.amount ?? 0) < cents(p.share.open_value));
+  const off = short.length > 0 ? short : extra > 0 && last && foreign(last) ? [last] : [];
+  // The first of them takes the money left aside, as in the database.
+  const gaps = off.map(
+    (p, i) => cents(p.amount ?? 0) + (i === 0 ? extra : 0) - cents(p.share.open_value),
+  );
+  const gap = gaps.reduce((sum, g) => sum + Math.abs(g), 0);
+  const worth = used.reduce((sum, p) => sum + cents(p.share.open_value), 0);
+  const ask =
+    problem === null && gap > 0 && gap * 100 <= 3 * worth
+      ? { gap: gap / 100, over: gaps.reduce((sum, g) => sum + g, 0) > 0 }
+      : null;
+  return {
+    problem,
+    notPlaced: Math.max(extra, 0) / 100,
+    ask,
+    /** The list apply_payback takes: never a bill with nothing on it. */
+    send: (paidInFull: boolean) =>
+      used.map((p) => ({
+        account_uid: p.share.account_uid,
+        entry_reference: p.share.entry_reference,
+        amount: p.amount,
+        paid_in_full: paidInFull && ask !== null && off.includes(p),
+      })),
+  };
+}
+
+/** The toast after "This is a payback". */
+export function appliedMessage(
+  name: string,
+  bills: number,
+  notPlaced: number,
+  format: (value: number) => string,
+): string {
+  const start =
+    bills === 0
+      ? `Marked as ${name} paying you back`
+      : `${name} paid you back: ${bills === 1 ? "1 bill" : `${bills} bills`} updated`;
+  const rest = notPlaced >= 0.005 ? `, ${format(notPlaced)} not placed` : "";
+  return `${start}${rest}. It is now under Transfers.`;
+}
+
+/** A bill this payback paid, as undoing it needs it. */
+export interface PaybackBill extends TxKey {
+  creditor_name: string | null;
+  booking_date: string | null;
+  currency: string;
+  amount: number;
+  personal_amount: number | null;
+  credit_debit_indicator: string | null;
+  settled_by_ref: string | null;
+}
+
+/** One thing a payback did, from payback_uses. */
+export interface PaybackUse {
+  kind: string;
+  bill_account: string | null;
+  bill_ref: string | null;
+  amount: number | null;
+  payback_amount: number | null;
+  payback_currency: string | null;
+}
+
+/** Everything undoing this payback changes, one line each. */
+export function undoChanges(
+  payment: PaymentIn,
+  uses: Array<PaybackUse>,
+  bills: Array<PaybackBill>,
+  now: Date = new Date(),
+): Array<string> {
+  if (payment.payback_contact === "")
+    return ["Alopex can ask again if this payment is a payback."];
+  const name = payment.payback_contact ?? "";
+  const billOf = new Map(bills.map((b) => [txId(b), b]));
+  const reopens = new Map<string, number>();
+  const placed: Array<string> = [];
+  for (const u of uses) {
+    if (u.bill_ref !== null) {
+      const id = txId({ account_uid: u.bill_account, entry_reference: u.bill_ref });
+      reopens.set(id, (reopens.get(id) ?? 0) + cents(u.amount ?? 0));
+      continue;
+    }
+    const amount = money(
+      u.payback_amount ?? u.amount ?? 0,
+      u.payback_currency ?? payment.currency,
+    );
+    placed.push(
+      u.kind === "splitwise"
+        ? `${amount} no longer counts toward Splitwise.`
+        : `${amount} is no longer counted as extra money.`,
+    );
+  }
+  // Bills settled whole, from before amounts per person: all that was not yours opens again.
+  for (const b of bills)
+    if (b.settled_by_ref !== null && !reopens.has(txId(b)))
+      reopens.set(txId(b), cents(b.amount) - cents(b.personal_amount ?? 0));
+  const lines = [...reopens].map(([id, amount]) => {
+    const b = billOf.get(id);
+    const what = b
+      ? `${cleanMerchantName(b.creditor_name) ?? "Bill"}, ${formatBookingDateShort(b.booking_date, now)}`
+      : "A bill";
+    const sum = money(amount / 100, b?.currency ?? payment.currency);
+    return b?.credit_debit_indicator === "CRDT"
+      ? `${what}: you owe ${name} ${sum} again.`
+      : `${what}: ${name} owes you ${sum} again.`;
+  });
+  return [...lines, ...placed, becomes(payment)];
+}
+
+const blank = (text: string | null) => !text?.trim();
+
+function becomes(p: PaymentIn): string {
+  if (p.payback_prior_flow === "transfer") return "The payment goes back to being a transfer.";
+  const unexplained =
+    p.payback_prior_flow === null &&
+    p.credit_answer === null &&
+    [p.creditor_name, p.debtor_name, p.remittance_info, p.bank_transaction_code].every(blank);
+  return unexplained
+    ? "The payment goes back to money not counted yet, and Alopex asks what it was."
+    : "The payment counts as income again.";
 }

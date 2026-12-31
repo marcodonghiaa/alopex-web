@@ -96,6 +96,8 @@ export function tx(
     owed_by: null,
     owed_settled: false,
     payback_contact: null,
+    payback_prior_flow: null,
+    payback_prior_source: null,
     personal_amount: null,
     raw: null,
     remittance_info: null,

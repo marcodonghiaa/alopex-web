@@ -1159,6 +1159,8 @@ export type Database = {
           raw: Json | null;
           remittance_info: string | null;
           payback_contact: string | null;
+          payback_prior_flow: string | null;
+          payback_prior_source: string | null;
           settled_at: string | null;
           settled_by_account: string | null;
           settled_by_ref: string | null;
@@ -1202,6 +1204,8 @@ export type Database = {
           raw?: Json | null;
           remittance_info?: string | null;
           payback_contact?: string | null;
+          payback_prior_flow?: string | null;
+          payback_prior_source?: string | null;
           settled_at?: string | null;
           settled_by_account?: string | null;
           settled_by_ref?: string | null;
@@ -1245,6 +1249,8 @@ export type Database = {
           raw?: Json | null;
           remittance_info?: string | null;
           payback_contact?: string | null;
+          payback_prior_flow?: string | null;
+          payback_prior_source?: string | null;
           settled_at?: string | null;
           settled_by_account?: string | null;
           settled_by_ref?: string | null;
@@ -1636,6 +1642,20 @@ export type Database = {
           p_shares: Json;
           p_to: string;
         };
+        Returns: Json;
+      };
+      apply_payback: {
+        Args: {
+          p_account: string;
+          p_ref: string;
+          p_contact: string;
+          p_shares: Json;
+          p_remember?: boolean;
+        };
+        Returns: Json;
+      };
+      preview_payback: {
+        Args: { p_account: string; p_ref: string; p_contact: string };
         Returns: Json;
       };
       payback_candidates: {
