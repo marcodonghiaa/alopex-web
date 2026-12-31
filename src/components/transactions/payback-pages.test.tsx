@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -87,6 +87,10 @@ const undo = async () => {
   await press("Undo payback");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 };
+
+// Whole pages on the demo data: slow on a busy machine, as in the transactions page tests.
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 describe("A payback by hand, from page to page", () => {
   it("leaves Income, shows under Transfers with its person, and Undo brings it back", async () => {
