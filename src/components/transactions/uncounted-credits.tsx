@@ -21,7 +21,8 @@ import {
 import { tradesQuery } from "@/lib/use-performance";
 import { ImportTrades } from "@/components/holdings/import-trades";
 import { Button } from "@/components/ui/button";
-import { useAnswerCreditsMutation, useUndoPaybackMutation } from "./mutations";
+import { useAnswerCreditsMutation } from "./mutations";
+import { UndoPayback } from "./undo-payback";
 import { PaybackForm } from "./payback-form";
 
 const money = (c: UnexplainedCredit) => formatMoney(c.amount, c.currency);
@@ -288,7 +289,6 @@ function AnsweredCredit({ credit, bankFor }: PaymentProps) {
 
 // One payment recorded as a payback. A CSV that says otherwise is only reported: bills may be settled.
 function PaybackCredit({ credit, bankFor }: PaymentProps) {
-  const undo = useUndoPaybackMutation(useQueryClient());
   return (
     <li aria-label={`${money(credit)}, ${day(credit)}`} className="py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -301,14 +301,7 @@ function PaybackCredit({ credit, bankFor }: PaymentProps) {
             </p>
           )}
         </div>
-        <Button
-          variant="secondary"
-          // Off after a success too: the row stays until the list reloads, with nothing left to undo.
-          disabled={undo.isPending || undo.isSuccess}
-          onClick={() => undo.mutate({ payment: credit, forget: false })}
-        >
-          Undo payback
-        </Button>
+        <UndoPayback payment={credit} />
       </div>
     </li>
   );

@@ -398,6 +398,8 @@ export const TRANSACTION_QUERIES = [
   "cash-flow",
   // The month In/Out header on the Transactions page.
   "income-vs-expenses",
+  // "Net after spending" on Income and Reports.
+  "reports-income-expenses",
   // A new source is also a new account.
   "accounts",
 ] as const;

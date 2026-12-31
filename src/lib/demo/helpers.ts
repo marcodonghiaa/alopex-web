@@ -55,6 +55,22 @@ export const stamp = (date: string) => `${date}T09:00:00Z`;
 export const between = (r: () => number, lo: number, hi: number) => round2(lo + r() * (hi - lo));
 export const pick = <T>(r: () => number, list: ReadonlyArray<T>): T =>
   list[Math.floor(r() * list.length)]!;
+// Exchange rates the demo's foreign money uses, day by day.
+export const usdRate = (n: number) => round2(0.92 + 0.02 * Math.sin(n / 11));
+
+/** Mirror of fx_rate_to_eur: the latest rate on or before the day, or null when there is none. */
+export function rateToEur(
+  db: Pick<DemoDb, "fx_rates">,
+  currency: string | null,
+  day: string | null,
+): number | null {
+  if (currency === "EUR") return 1;
+  let best: DemoDb["fx_rates"][number] | undefined;
+  for (const r of db.fx_rates)
+    if (r.currency === currency && r.date <= (day ?? "") && (!best || r.date > best.date)) best = r;
+  return best?.rate_to_eur ?? null;
+}
+
 export const sum = (xs: Array<number>) => xs.reduce((s, x) => s + x, 0);
 
 // Smooth wobble plus daily noise, so charts move but a given date always gives the same value.

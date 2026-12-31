@@ -111,13 +111,18 @@ function lastCsvDate(db: DemoDb, account: string): string | null {
   return days.sort().at(-1) ?? null;
 }
 
-/** Undoing a payback: a payment with no name is asked about again, any other goes back to the bank's word. */
+/**
+ * Undoing a payback: a transfer and a type set by hand come back, a payment with no name is asked
+ * about again, any other goes back to the bank's word (money in: income).
+ */
 export const flowAfterUndo = (t: Tx): Pick<Tx, "flow_type" | "flow_source"> =>
-  t.credit_answer
-    ? { flow_type: answerFlow(t.credit_answer), flow_source: "answer" }
-    : isUnexplainedCredit(t)
-      ? { flow_type: "uncounted", flow_source: "default" }
-      : { flow_type: null, flow_source: null };
+  t.payback_prior_flow
+    ? { flow_type: t.payback_prior_flow, flow_source: t.payback_prior_source ?? "user" }
+    : t.credit_answer
+      ? { flow_type: answerFlow(t.credit_answer), flow_source: "answer" }
+      : isUnexplainedCredit(t)
+        ? { flow_type: "uncounted", flow_source: "default" }
+        : { flow_type: null, flow_source: null };
 
 /** Mirror of the view v_unexplained_credits. */
 export function unexplainedCredits(db: DemoDb, today: string): Array<CreditRow> {

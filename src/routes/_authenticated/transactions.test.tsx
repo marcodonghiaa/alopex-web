@@ -44,6 +44,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         "not",
         "update",
         "maybeSingle",
+        "single",
       ]) {
         q[m] = () => q;
       }
@@ -337,13 +338,16 @@ describe("Make a rule in the transaction sheet", () => {
 
 describe("Transactions page when an extra source fails to load", () => {
   // protects=a failed Splitwise or account query is reported, not shown as missing rows or labels;
-  // fails_when=the page ignores the error state of its shares, accounts or transfers queries
-  it.each(["v_splitwise_eur", "accounts"])("shows an error when %s fails", async (table) => {
-    failTable = table;
-    renderPage();
-    expect((await screen.findByRole("alert")).textContent).toContain("boom");
-    failTable = null;
-  });
+  // fails_when=the page ignores the error state of its shares, accounts, transfers or paybacks queries
+  it.each(["v_splitwise_eur", "accounts", "transactions"])(
+    "shows an error when %s fails",
+    async (table) => {
+      failTable = table;
+      renderPage();
+      expect((await screen.findByRole("alert")).textContent).toContain("boom");
+      failTable = null;
+    },
+  );
 
   it("shows no error when everything loads", async () => {
     renderPage();
@@ -1821,11 +1825,19 @@ describe("Money not counted yet on Activity", () => {
     expect(paybacks()).toHaveLength(2);
   });
 
+  // Asks first: the button lists what changes, and the second press undoes it.
+  const undoPayback = async () => {
+    await click("Undo payback");
+    expect(await screen.findByRole("list", { name: "What changes" })).toBeTruthy();
+    expect(paybacks()).toEqual([]);
+    await click("Undo payback");
+  };
+
   it("undoes a payback once, however often the button is pressed before the list reloads", async () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
     // The list reloads with the row still in it, as a slow reload leaves it on screen.
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(paybacks()).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 50));
     await click("Undo payback");
@@ -1835,7 +1847,7 @@ describe("Money not counted yet on Activity", () => {
   it("takes the message's Undo away once the payback is undone in the list", async () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith("payback:tr|c1"));
   });
 
@@ -1843,7 +1855,7 @@ describe("Money not counted yet on Activity", () => {
     show(credit({ state: "payback", question_due: false }));
     await open(/^Your answers/);
     failRpc.add("undo_payback");
-    await click("Undo payback");
+    await undoPayback();
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastDismiss).not.toHaveBeenCalled();
     expect(
@@ -1857,7 +1869,7 @@ describe("Money not counted yet on Activity", () => {
     const row = screen.getByRole("listitem", { name: /€80.00/ });
     expect(row).toHaveTextContent("Payback");
     expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
-    await userEvent.click(within(row).getByRole("button", { name: "Undo payback" }));
+    await undoPayback();
     await waitFor(() =>
       expect(paybacks()).toEqual([
         ["undo_payback", { p_account: "tr", p_ref: "c1", p_forget: false }],

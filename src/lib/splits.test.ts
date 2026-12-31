@@ -8,6 +8,7 @@ vi.mock("@/integrations/supabase/client", async () => {
 });
 
 import {
+  nameProblem,
   contactsFrom,
   equalSplit,
   togglePerson,
@@ -376,5 +377,17 @@ describe("netOwed", () => {
   it("treats an even or sub-cent balance as settled", () => {
     expect(netOwed(5, 5)).toEqual({ label: "Net owed to you", amount: 0 });
     expect(netOwed(5, 5.004)).toEqual({ label: "Net owed to you", amount: 0 });
+  });
+});
+
+describe("nameProblem", () => {
+  it.each([
+    ["Anna, Ben", "One name at a time, without a comma."],
+    ["x".repeat(101), "A name can have up to 100 characters."],
+    [" not assigned ", "Type the person's name."],
+    ["x".repeat(100), null],
+    ["Luca M", null],
+  ])("%s", (name, problem) => {
+    expect(nameProblem(name)).toBe(problem);
   });
 });

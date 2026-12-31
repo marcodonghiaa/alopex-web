@@ -1,4 +1,4 @@
-import { DEMO_USER_ID, stamp, type DemoDb } from "./helpers";
+import { DEMO_USER_ID, rateToEur, round2, stamp, type DemoDb } from "./helpers";
 
 // Who owes what on a split payment, as the database keeps it: payment_shares holds each person's
 // amount, payback_uses what paid it, person_shares reads both.
@@ -70,8 +70,10 @@ export function personShares(db: DemoDb): Array<PersonShare> {
               ...p,
               paid: t.owed_settled ? p.owed : 0,
             }));
-      // Every demo payment counts one to one in euros; money in counts the other way.
-      const sign = t.credit_debit_indicator === "DBIT" ? 1 : -1;
+      // Money in counts the other way.
+      const rate =
+        (t.credit_debit_indicator === "DBIT" ? 1 : -1) *
+        (rateToEur(db, t.currency, t.booking_date) ?? 1);
       return people.map((p) => ({
         user_id: DEMO_USER_ID,
         account_uid: t.account_uid,
@@ -84,14 +86,14 @@ export function personShares(db: DemoDb): Array<PersonShare> {
         owed: p.owed / 100,
         paid: p.paid / 100,
         open: (p.owed - p.paid) / 100,
-        owed_eur: (sign * p.owed) / 100,
-        paid_eur: (sign * p.paid) / 100,
-        open_eur: (sign * (p.owed - p.paid)) / 100,
+        owed_eur: round2((rate * p.owed) / 100),
+        paid_eur: round2((rate * p.paid) / 100),
+        open_eur: round2((rate * (p.owed - p.paid)) / 100),
       }));
     });
 }
 
-const refuse = (message: string) => ({ data: null, error: { message, code: "P0001" } });
+export const refuse = (message: string) => ({ data: null, error: { message, code: "P0001" } });
 const done = { data: null, error: null };
 const FROM_SPLITWISE = "This split comes from Splitwise. Change it there and import again.";
 
@@ -154,6 +156,20 @@ function putShares(
   ];
 }
 
+/** A payment saved without amounts: keeps the equal parts it is read with, so one can be paid. */
+export function saveEqualParts(
+  db: DemoDb,
+  bill: BillKey & { account_uid: string; entry_reference: string },
+) {
+  putShares(
+    db,
+    bill,
+    personShares(db)
+      .filter((s) => sameBill(s, bill) && s.owed > 0)
+      .map((s) => ({ person: s.person, amount: s.owed, position: s.position })),
+  );
+}
+
 /** Mirror of save_split. */
 export function saveSplit(db: DemoDb, args: Record<string, unknown>) {
   const people = ((args["p_shares"] ?? []) as Array<{ person?: string; amount?: number }>).map(
@@ -207,14 +223,7 @@ export function settleShare(db: DemoDb, args: Record<string, unknown>) {
   if (share.open <= 0) return refuse("This share is already paid");
   if (amount != null && cents(amount) > cents(share.open))
     return refuse("That is more than is still open");
-  if (!isSaved)
-    putShares(
-      db,
-      bill,
-      people
-        .filter((s) => s.owed > 0)
-        .map((s) => ({ person: s.person, amount: s.owed, position: s.position })),
-    );
+  if (!isSaved) saveEqualParts(db, bill);
   addUse(db, {
     kind: "by_hand",
     bill_account: bill.account_uid,

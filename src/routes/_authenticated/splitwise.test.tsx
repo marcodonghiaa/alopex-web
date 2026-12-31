@@ -84,7 +84,7 @@ describe("Who owes you", () => {
       </QueryClientProvider>,
     );
     const section = await screen.findByRole("region", { name: "Did someone pay you back?" });
-    await userEvent.click(within(section).getByRole("button", { name: "Not a payback" }));
+    await userEvent.click(within(section).getAllByRole("button", { name: "Not a payback" })[0]!);
     await waitFor(() =>
       expect(success).toHaveBeenCalledWith(
         "Got it: not a payback.",
@@ -247,6 +247,9 @@ describe("Who owes you", () => {
       </QueryClientProvider>,
     );
     const section = await screen.findByRole("region", { name: "Did someone pay you back?" });
+    // The demo asks about two people: only the last answer empties the list.
+    await userEvent.click(within(section).getByRole("button", { name: "Yes, it's Sara" }));
+    await waitFor(() => expect(within(section).queryByText("Is this Sara?")).toBeNull());
     await userEvent.click(within(section).getByRole("button", { name: "Yes, it's Giulia" }));
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Did someone pay you back?" })).toBeNull(),

@@ -41,10 +41,38 @@ describe("demo v_transactions_eur", () => {
     const { data } = await client
       .from("v_transactions_eur")
       .select("*")
-      .not("personal_amount", "is", null);
+      .not("personal_amount", "is", null)
+      .eq("currency", "EUR");
     expect(data?.length).toBeGreaterThan(0);
     for (const t of data ?? [])
       expect(t.personal_signed_amount_eur).toBe(-(t.personal_amount ?? 0));
+  });
+});
+
+// protects=foreign money is worth its euros on the day it was spent, in the totals and in what people owe
+describe("demo money in another currency", () => {
+  it("counts in euros at that day's rate", async () => {
+    const client = createFakeClient(NOW);
+    await client
+      .from("fx_rates")
+      .insert([{ currency: "XTS", date: "2020-01-01", rate_to_eur: 0.5 }] as never);
+    await client.from("transactions").insert([
+      {
+        entry_reference: "foreign",
+        account_uid: "a",
+        amount: 30,
+        personal_amount: 10,
+        owed_by: "Nora",
+        currency: "XTS",
+        booking_date: "2026-10-01",
+        credit_debit_indicator: "DBIT",
+        flow_type: "spend",
+      },
+    ] as never);
+    const row = await client.from("v_transactions_eur").select("*").eq("currency", "XTS").single();
+    expect(row.data).toMatchObject({ signed_amount_eur: -15, personal_signed_amount_eur: -5 });
+    const share = await client.from("person_shares").select("*").eq("currency", "XTS").single();
+    expect(share.data).toMatchObject({ open: 20, open_eur: 10 });
   });
 });
 

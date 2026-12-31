@@ -1,5 +1,6 @@
 import { useMutation, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import type { PaybackResult } from "@/lib/payback";
+import type { PaybackResult, PaybackSent } from "@/lib/payback";
+import { needsPaybackUpdate, PAYBACK_BILLS_KEY, PAYBACKS_KEY } from "@/lib/payback-query";
 import {
   joinNames,
   NO_NAME,
@@ -297,7 +298,7 @@ export function useSplitMutation(queryClient: QueryClient, monthKey: string) {
     // A new name becomes a saved contact; the Splitwise page's owed totals change too, and
     // every total that counts my share (month In/Out, spending, cash flow).
     onSettled: () => {
-      for (const k of ["split-contacts", "splits"])
+      for (const k of ["split-contacts", "splits", PAYBACK_BILLS_KEY])
         void queryClient.invalidateQueries({ queryKey: [k] });
       refetchFlows(queryClient);
     },
@@ -681,7 +682,7 @@ type PaybackVars = {
   /** Says what happened (the toast with Undo). Runs from here, so it still runs if the page closed. */
   announce?: (result: PaybackResult) => void;
 };
-const PAYBACK_KEYS = ["payback-candidates", "splits"];
+const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACK_BILLS_KEY, PAYBACKS_KEY];
 function refetchPayback(queryClient: QueryClient) {
   refetchFlows(queryClient);
   for (const k of PAYBACK_KEYS) void queryClient.invalidateQueries({ queryKey: [k] });
@@ -719,6 +720,38 @@ export function useRecordPaybackMutation(queryClient: QueryClient) {
       );
       announce?.(result);
     },
+    onError: (error) => saveFailed("Couldn't save", error),
+    onSettled: () => refetchPayback(queryClient),
+  });
+}
+
+/**
+ * "This is a payback": records the payment as money from `contact`, on the bills and with the
+ * amounts you chose, and remembers the payer. See apply_payback.
+ */
+export function useApplyPaybackMutation(queryClient: QueryClient) {
+  type Result = { not_placed: number; linked: boolean };
+  type Vars = {
+    payment: TxKey;
+    contact: string;
+    shares: Array<PaybackSent>;
+    /** Says what happened. Runs from here, so it still runs if the screen closed. */
+    announce: (result: Result) => void;
+  };
+  return useMutation<Result, Error, Vars>({
+    scope: PAYBACK_SCOPE,
+    mutationFn: async ({ payment, contact, shares }) => {
+      const { data, error } = await supabase.rpc("apply_payback", {
+        p_account: payment.account_uid as string,
+        p_ref: payment.entry_reference,
+        p_contact: contact,
+        p_shares: shares.map((s) => ({ ...s })),
+        p_remember: true,
+      });
+      if (error) throw needsPaybackUpdate(error);
+      return data as unknown as Result;
+    },
+    onSuccess: (result, { announce }) => announce(result),
     onError: (error) => saveFailed("Couldn't save", error),
     onSettled: () => refetchPayback(queryClient),
   });

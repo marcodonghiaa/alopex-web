@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  appliedMessage,
   debtorsFrom,
   namesLookAlike,
   dismissMessage,
   owesLine,
   paybackMessage,
   namesWithoutRate,
+  notPaybackReason,
+  payersFrom,
+  paybackPlan,
   suggestPaybacks,
+  undoChanges,
   withoutToLink,
   type Debtor,
   type PaybackCandidate,
+  type PaybackShare,
+  type PaymentIn,
 } from "@/lib/payback";
 import type { GroupSummary } from "@/lib/import/splitwise-balances";
 import { NO_NAME, peopleFrom, type SplitPerson, type SplitRow } from "@/lib/splits";
@@ -379,4 +386,288 @@ describe("owesLine", () => {
     expect(owesLine(d(30.5, 30.5), money)).toBe("owes you €30.50 on Splitwise");
     expect(owesLine(d(286.5, 30.5), money)).toBe("owes you €256.00 in bills + €30.50 on Splitwise");
   });
+});
+
+describe("who can have paid (This is a payback)", () => {
+  // protects=people who owe come first in the list; fails_when=a contact who owes nothing is above them
+  it("puts the people who owe you first, then everyone else you share bills with", () => {
+    expect(
+      payersFrom([debtor("Anna", 40), debtor("Ben", 12)], ["Zoe", "ben", "Carla"], [], null),
+    ).toEqual({ owing: [debtor("Anna", 40), debtor("Ben", 12)], others: ["Zoe", "Carla"] });
+  });
+
+  it("puts the debtor the bank's name looks like on top", () => {
+    const { owing } = payersFrom([debtor("Anna", 40), debtor("Ben", 12)], [], [], "BEN ROSSI");
+    expect(owing.map((d) => d.name)).toEqual(["Ben", "Anna"]);
+  });
+
+  it("keeps people whose debt has no euro value, and leaves out names that can't pay", () => {
+    expect(
+      payersFrom([], ["Dora", NO_NAME, "x".repeat(101)], ["Dora", "Emil"], null).others,
+    ).toEqual(["Dora", "Emil"]);
+  });
+});
+
+const paymentIn = (over: Partial<PaymentIn> = {}): PaymentIn => ({
+  account_uid: "acc",
+  entry_reference: "p1",
+  credit_debit_indicator: "CRDT",
+  amount: 30,
+  currency: "EUR",
+  booking_date: "2026-11-15",
+  creditor_name: "ANNA ROSSI",
+  debtor_name: "ANNA ROSSI",
+  remittance_info: null,
+  bank_transaction_code: null,
+  flow_type: "income",
+  flow_source: "default",
+  refund_of: null,
+  personal_amount: null,
+  import_batch_id: null,
+  own_counterparty: null,
+  credit_answer: null,
+  pending: false,
+  payback_contact: null,
+  payback_prior_flow: null,
+  confirmed_transfer: false,
+  ...over,
+});
+
+describe("notPaybackReason", () => {
+  // protects=the action is offered exactly where the database accepts it (can_be_payback)
+  it.each<[string, Partial<PaymentIn>]>([
+    ["income", {}],
+    ["a flow the bank sync has not set yet", { flow_type: null, flow_source: null }],
+    ["money not counted yet", { flow_type: "uncounted" }],
+    ["a payment wrongly marked as a transfer", { flow_type: "transfer", flow_source: "user" }],
+    ["a payment added by hand or from a bank file", { flow_source: "user" }],
+    ["income from a confirmed pair you changed since", { confirmed_transfer: true }],
+    ["a salary answer", { credit_answer: "salary", flow_source: "answer" }],
+  ])("allows %s", (_what, over) => expect(notPaybackReason(paymentIn(over))).toBeNull());
+
+  it.each<[string, Partial<PaymentIn>, RegExp]>([
+    ["money out", { credit_debit_indicator: "DBIT" }, /money in/i],
+    ["pending", { pending: true }, /confirmed/],
+    ["a refund", { refund_of: "x" }, /refund/],
+    ["a refunded row", { flow_type: "refunded" }, /refund/],
+    ["a split payment", { personal_amount: 10 }, /split/],
+    ["a Splitwise payment", { import_batch_id: "b" }, /Splitwise/],
+    ["an own counterparty", { own_counterparty: true }, /own money/],
+    ["an own account", { flow_type: "transfer", flow_source: "own_account" }, /own money/],
+    ["a pair", { flow_type: "transfer", flow_source: "pair" }, /own money/],
+    ["a confirmed pair", { flow_type: "transfer", confirmed_transfer: true }, /own money/],
+    ["your own-money answer", { credit_answer: "own_money" }, /own money/],
+    ["a sold investment", { credit_answer: "sold_investment" }, /sold/],
+    ["a broker file", { flow_source: "broker" }, /CSV/],
+    ["no amount", { amount: 0 }, /amount/],
+  ])("refuses %s", (_what, over, text) => expect(notPaybackReason(paymentIn(over))).toMatch(text));
+});
+
+const share = (over: Partial<PaybackShare> = {}): PaybackShare => ({
+  account_uid: "acc",
+  entry_reference: "b1",
+  person: "Anna",
+  booking_date: "2026-11-01",
+  currency: "EUR",
+  open: 20,
+  open_value: 20,
+  amount: 20,
+  ask_paid_in_full: false,
+  ...over,
+});
+
+describe("paybackPlan", () => {
+  const usd = share({ entry_reference: "u1", currency: "USD", open: 40, open_value: 37.2 });
+
+  it("sends the chosen bills only, and says what fits none of them", () => {
+    const plan = paybackPlan(30, "EUR", [
+      { share: share(), amount: 20 },
+      { share: share({ entry_reference: "b2" }), amount: 0 },
+    ]);
+    expect(plan).toMatchObject({ problem: null, notPlaced: 10, ask: null });
+    expect(plan.send(false)).toEqual([
+      { account_uid: "acc", entry_reference: "b1", amount: 20, paid_in_full: false },
+    ]);
+  });
+
+  it("can put the money on no bill at all", () => {
+    const plan = paybackPlan(30, "EUR", []);
+    expect(plan).toMatchObject({ problem: null, notPlaced: 30, ask: null });
+    expect(plan.send(false)).toEqual([]);
+  });
+
+  it.each<[string, Array<number | null>, RegExp]>([
+    ["an amount that can't be read", [null], /Enter an amount/],
+    ["more than is open", [20.01], /more than is still open/],
+    ["more than the payment", [20, 11], /more than this payment/],
+  ])("stops at %s", (_what, amounts, text) =>
+    expect(
+      paybackPlan(
+        30,
+        "EUR",
+        amounts.map((amount, i) => ({ share: share({ entry_reference: `b${i}` }), amount })),
+      ).problem,
+    ).toMatch(text),
+  );
+
+  // 3% of 37.20 is 1.116: 1.11 is asked about, 1.12 is not (the same line the database draws).
+  it("asks 'in full?' for a small gap in another currency, and leaves a bigger one open", () => {
+    const near = paybackPlan(36.09, "EUR", [{ share: usd, amount: 36.09 }]);
+    expect(near.ask).toEqual({ gap: 1.11, over: false });
+    expect(near.send(true)[0]).toMatchObject({ amount: 36.09, paid_in_full: true });
+    expect(near.send(false)[0]).toMatchObject({ paid_in_full: false });
+    expect(paybackPlan(36.08, "EUR", [{ share: usd, amount: 36.08 }]).ask).toBeNull();
+  });
+
+  it("asks when a little more than the bill arrived, only if the last bill paid is the foreign one", () => {
+    expect(paybackPlan(37.9, "EUR", [{ share: usd, amount: 37.2 }]).ask).toEqual({
+      gap: 0.7,
+      over: true,
+    });
+    const euroLast = paybackPlan(57.9, "EUR", [
+      { share: usd, amount: 37.2 },
+      { share: share(), amount: 20 },
+    ]);
+    expect(euroLast.ask).toBeNull();
+  });
+
+  it("never asks in one currency, or when nothing is missing", () => {
+    expect(paybackPlan(19.9, "EUR", [{ share: share(), amount: 19.9 }]).ask).toBeNull();
+    expect(paybackPlan(37.2, "EUR", [{ share: usd, amount: 37.2 }]).ask).toBeNull();
+  });
+
+  it("counts money you left aside to the bill once she paid in full", () => {
+    // 36.50 arrived, 36.00 typed: in full, the bill takes all 36.50 and 0.70 is ignored.
+    expect(paybackPlan(36.5, "EUR", [{ share: usd, amount: 36 }]).ask).toEqual({
+      gap: 0.7,
+      over: false,
+    });
+  });
+});
+
+describe("appliedMessage", () => {
+  it.each([
+    [1, 0, "Anna paid you back: 1 bill updated. It is now under Transfers."],
+    [2, 4, "Anna paid you back: 2 bills updated, €4.00 not placed. It is now under Transfers."],
+    [0, 30, "Marked as Anna paying you back, €30.00 not placed. It is now under Transfers."],
+  ])("%i bills, %f left", (bills, left, text) =>
+    expect(appliedMessage("Anna", bills, left, (v) => `€${v.toFixed(2)}`)).toBe(text),
+  );
+});
+
+describe("undoChanges", () => {
+  const now = new Date(2026, 10, 20);
+  const bill = (ref: string, over = {}) => ({
+    account_uid: "acc",
+    entry_reference: ref,
+    creditor_name: ref,
+    booking_date: "2026-11-01",
+    currency: "EUR",
+    amount: 40,
+    personal_amount: 10,
+    credit_debit_indicator: "DBIT",
+    settled_by_ref: null as string | null,
+    ...over,
+  });
+  const use = (kind: string, over = {}) => ({
+    kind,
+    bill_account: "acc",
+    bill_ref: "Bar",
+    amount: 5,
+    payback_amount: null as number | null,
+    payback_currency: null as string | null,
+    ...over,
+  });
+
+  it("lists each bill that opens again, with an ignored difference added to it", () => {
+    expect(
+      undoChanges(
+        paymentIn({ payback_contact: "Anna", flow_type: "transfer" }),
+        [use("share", { amount: 39 }), use("gap_ignored", { amount: 1 })],
+        [bill("Bar", { currency: "USD" })],
+        now,
+      ),
+    ).toEqual(["Bar, 1 Nov: Anna owes you US$40.00 again.", "The payment counts as income again."]);
+  });
+
+  it("names a deleted bill without an amount: it is in no total any more", () => {
+    expect(
+      undoChanges(
+        paymentIn({ payback_contact: "Anna" }),
+        [use("share", { amount: 39 })],
+        [bill("Bar", { deleted: true })],
+        now,
+      )[0],
+    ).toBe("A deleted bill no longer counts as paid.");
+  });
+
+  it("says that a remembered payer comes back with 'not a payback'", () => {
+    expect(
+      undoChanges(paymentIn({ payback_contact: "", dismissed_link_contact: "Anna" }), [], []),
+    ).toEqual([
+      "Alopex can ask again if this payment is a payback.",
+      "Alopex remembers again that this sender is Anna.",
+    ]);
+  });
+
+  it("covers bills settled whole, before amounts per person", () => {
+    expect(
+      undoChanges(
+        paymentIn({ payback_contact: "Anna" }),
+        [],
+        [
+          bill("Bar", { settled_by_ref: "p1" }),
+          bill("Shop", { settled_by_ref: "p1", credit_debit_indicator: "CRDT" }),
+        ],
+        now,
+      ).slice(0, 2),
+    ).toEqual([
+      "Bar, 1 Nov: Anna owes you €30.00 again.",
+      "Shop, 1 Nov: you owe Anna €30.00 again.",
+    ]);
+  });
+
+  it("takes back money placed outside the bills", () => {
+    const lines = undoChanges(
+      paymentIn({ payback_contact: "Anna" }),
+      [
+        use("splitwise", {
+          bill_ref: null,
+          amount: null,
+          payback_amount: 12,
+          payback_currency: "EUR",
+        }),
+        use("extra", { amount: 3, payback_amount: 3, payback_currency: "EUR" }),
+        use("dismissed", {
+          bill_ref: null,
+          amount: null,
+          payback_amount: 1,
+          payback_currency: "EUR",
+        }),
+      ],
+      [bill("Bar")],
+      now,
+    );
+    expect(lines).toEqual([
+      "€12.00 no longer counts toward Splitwise.",
+      "Bar, 1 Nov: your part goes back up by €3.00.",
+      "The payment counts as income again.",
+    ]);
+  });
+
+  it.each<[Partial<PaymentIn>, string]>([
+    [{ payback_prior_flow: "transfer" }, "The payment goes back to being a transfer."],
+    [{ payback_prior_flow: "income" }, "The payment counts as income again."],
+    [
+      { creditor_name: null, debtor_name: null },
+      "The payment goes back to income, or to money not counted yet if Alopex can't tell what it was.",
+    ],
+    [
+      { creditor_name: null, debtor_name: null, credit_answer: "interest" },
+      "The payment counts as income again.",
+    ],
+    [{ payback_contact: "" }, "Alopex can ask again if this payment is a payback."],
+  ])("says what the payment becomes: %o", (over, line) =>
+    expect(undoChanges(paymentIn({ payback_contact: "Anna", ...over }), [], [])).toEqual([line]),
+  );
 });

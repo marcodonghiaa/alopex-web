@@ -2,7 +2,7 @@ import { dateLocale } from "@/lib/locale";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { ArrowDownLeft } from "lucide-react";
+import { ArrowDownLeft, ChevronRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDayMonth, formatISODate, monthBounds } from "@/lib/date";
 import {
@@ -20,6 +20,7 @@ import { TONE_TEXT, toneOf } from "@/lib/tone";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { HeadlineFigure } from "@/components/headline-figure";
 import { CategoryPicker } from "@/components/transactions/pickers";
+import { PaymentInSheet, type OpenPayment } from "@/components/transactions/payment-in-sheet";
 import { useIncomeCategoryMutation } from "@/components/transactions/mutations";
 import { Alert } from "@/components/ui/alert";
 import { GroupedList, SectionTitle } from "@/components/ui/grouped-list";
@@ -102,7 +103,16 @@ interface MarkProps {
   onFocused: () => void;
 }
 
-function IncomeList({ rows, mark }: { rows: Array<IncomeRow>; mark?: MarkProps }) {
+function IncomeList({
+  rows,
+  mark,
+  onOpen,
+}: {
+  rows: Array<IncomeRow>;
+  mark?: MarkProps;
+  /** Opens a payment's details, with "This is a payback". */
+  onOpen: (payment: OpenPayment) => void;
+}) {
   const updateCategory = useIncomeCategoryMutation(useQueryClient());
   return (
     <ul className="divide-y divide-hairline">
@@ -117,7 +127,22 @@ function IncomeList({ rows, mark }: { rows: Array<IncomeRow>; mark?: MarkProps }
             className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5"
           >
             <div className="min-w-0">
-              <div className="truncate font-medium text-foreground">{incomeTitle(r)}</div>
+              <button
+                type="button"
+                aria-label={`Details of ${incomeTitle(r)}`}
+                onClick={() =>
+                  onOpen({
+                    account_uid: r.account_uid,
+                    entry_reference: r.entry_reference,
+                    title: incomeTitle(r),
+                  })
+                }
+                // Taller than it looks: 44px to tap, without moving the lines around it.
+                className="-my-3 flex min-h-11 max-w-full items-center gap-1 rounded-sm text-left font-medium text-foreground hover:underline"
+              >
+                <span className="truncate">{incomeTitle(r)}</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 {formatDayMonth(r.booking_date)}
                 {!categoryRepeatsTitle(r) && (
@@ -203,6 +228,7 @@ function IncomePage() {
   const windowQuery = useIncomeWindow(month);
   const rulesQuery = useIncomeRules();
   const markKind = useMarkIncomeKind();
+  const [openPayment, setOpenPayment] = useState<OpenPayment | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // isPending only disables Mark after a re-render; a second click in the same frame gets through.
   const marking = useRef(false);
@@ -306,7 +332,7 @@ function IncomePage() {
             </p>
           )}
           <GroupedList>
-            <IncomeList rows={rows} />
+            <IncomeList rows={rows} onOpen={setOpenPayment} />
           </GroupedList>
         </>
       ) : (
@@ -331,6 +357,7 @@ function IncomePage() {
                 <GroupedList>
                   <IncomeList
                     rows={list}
+                    onOpen={setOpenPayment}
                     mark={{
                       to: kind === "regular" ? "one_off" : "regular",
                       bank: split.bank,
@@ -359,6 +386,7 @@ function IncomePage() {
             ),
         )
       )}
+      <PaymentInSheet payment={openPayment} onClose={() => setOpenPayment(null)} />
     </div>
   );
 }

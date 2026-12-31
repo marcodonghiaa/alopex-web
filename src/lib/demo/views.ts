@@ -1,4 +1,5 @@
-import { DEMO_USER_ID, type DemoDb } from "./helpers";
+import { DEMO_USER_ID, rateToEur, round2, type DemoDb, type Tx } from "./helpers";
+import { restoredFlow } from "@/lib/transactions";
 import { buildMonthly, buildSubscriptions, signedEur } from "./bank-activity";
 import { unexplainedCredits } from "./credits";
 import { personShares } from "./shares";
@@ -31,6 +32,7 @@ function latestSnapshot<T extends { snapshot_date: string }>(
 // in-memory tables, so an edit made while exploring shows up everywhere it would for real.
 export function deriveViews(db: DemoDb): Derived {
   const live = db.transactions.filter((t) => !t.deleted_at);
+  const inEur = (t: Tx) => round2(signedEur(t) * (rateToEur(db, t.currency, t.booking_date) ?? 1));
   const v_transactions_eur: DemoDb["v_transactions_eur"] = live.map((t) => ({
     account_uid: t.account_uid,
     amount: t.amount,
@@ -43,18 +45,19 @@ export function deriveViews(db: DemoDb): Derived {
     bank_creditor_name: t.creditor_name,
     currency: t.currency,
     entry_reference: t.entry_reference,
-    flow_type: t.flow_type,
+    // Like the real view: a row with no flow yet counts by its direction.
+    flow_type: t.flow_type ?? restoredFlow(t),
     owed_by: t.owed_by,
     owed_settled: t.owed_settled,
     personal_amount: t.personal_amount,
     // Like the real view: my share (unsplit: all of it), signed by direction.
-    personal_signed_amount_eur: signedEur({ ...t, amount: t.personal_amount ?? t.amount }),
+    personal_signed_amount_eur: inEur({ ...t, amount: t.personal_amount ?? t.amount }),
     refund_of: t.refund_of,
     // Like the real view: who paid, or the name the user gave the row.
     payer_name: t.custom_name ?? t.debtor_name,
     pending: t.pending,
     settled_at: t.settled_at,
-    signed_amount_eur: signedEur(t),
+    signed_amount_eur: inEur(t),
     transaction_type: t.transaction_type,
     user_id: DEMO_USER_ID,
     worth_it: t.worth_it,

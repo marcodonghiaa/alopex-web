@@ -135,7 +135,7 @@ describe("generateDemoData: internal consistency", () => {
       );
       const bank = spend
         .filter((t) => t.category === row.category)
-        .reduce((s, t) => s + Math.abs(t.personal_amount ?? t.signed_amount_eur!), 0);
+        .reduce((s, t) => s + Math.abs(t.personal_signed_amount_eur!), 0);
       const shares = db.v_splitwise_eur
         .filter(
           (e) => (e.category ?? "Uncategorized") === row.category && inMonth(e.booking_date!, row),
