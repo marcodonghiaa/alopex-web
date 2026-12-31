@@ -24,7 +24,7 @@ import {
   type PaybackBills,
   type PickerBill,
 } from "@/lib/payback-query";
-import { fetchSplitContacts, money, nameProblem, personKey } from "@/lib/splits";
+import { fetchSplitContacts, money, nameProblem, parseNames, personKey } from "@/lib/splits";
 import { formatBookingDateShort, txId } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
 import {
@@ -356,7 +356,10 @@ function BillsForm({
                 key={txId(share)}
                 share={share}
                 bill={data.bills.get(txId(share))}
-                equalParts={!data.saved.has(txId(share))}
+                equalParts={
+                  !data.saved.has(txId(share)) &&
+                  parseNames(data.bills.get(txId(share))?.owed_by).length > 1
+                }
                 currency={currency}
                 typed={typed[i]!}
                 invalid={

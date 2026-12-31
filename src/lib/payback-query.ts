@@ -64,6 +64,7 @@ export interface PickerBill extends TxKey {
   amount: number | null;
   personal_amount: number | null;
   credit_debit_indicator: string | null;
+  owed_by: string | null;
 }
 
 export interface PaybackBills {
@@ -93,7 +94,7 @@ export async function fetchPaybackBills(payment: TxKey, contact: string): Promis
       supabase
         .from("v_transactions_eur")
         .select(
-          "account_uid, entry_reference, booking_date, creditor_name, currency, amount, personal_amount, credit_debit_indicator",
+          "account_uid, entry_reference, booking_date, creditor_name, currency, amount, personal_amount, credit_debit_indicator, owed_by",
         )
         .gte("personal_amount", 0)
         .order("booking_date", { ascending: false })

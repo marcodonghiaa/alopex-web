@@ -136,4 +136,20 @@ describe("TransfersSection", () => {
     rerender(section(new Map()));
     expect(screen.getByRole("button", { name: "Count as income" })).toBeTruthy();
   });
+
+  it("opens no details for an auto-paired row, which waits for Keep or Not a transfer", () => {
+    const row = transfer({ credit_debit_indicator: "CRDT", signed_amount_eur: 25 });
+    render(
+      <TransfersSection
+        rows={[row]}
+        savingId={undefined}
+        onRestore={vi.fn()}
+        pairIdOf={new Map([["a1|r1", "p1"]])}
+        onOpen={vi.fn()}
+        paybacks={new Map()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Keep" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Details/ })).toBeNull();
+  });
 });

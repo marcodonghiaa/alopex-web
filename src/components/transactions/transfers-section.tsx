@@ -54,7 +54,9 @@ export function TransfersSection({
           const canRestore = !moneyIn || !onOpen || (paybacks !== undefined && !payer);
           const text = (
             <>
-              <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+              <span className="title block truncate text-sm font-medium text-foreground">
+                {title}
+              </span>
               <span className="block text-xs text-muted-foreground">
                 {formatBookingDateShort(tx.booking_date)}
                 {pairId && " · Auto-paired"}
@@ -63,7 +65,8 @@ export function TransfersSection({
           );
           return (
             <li key={txId(tx)} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-              {moneyIn && onOpen ? (
+              {/* An auto-paired row is your own money until you say it is not a transfer. */}
+              {moneyIn && onOpen && !pairId ? (
                 <button
                   type="button"
                   aria-label={`Details of ${title}`}
@@ -74,7 +77,7 @@ export function TransfersSection({
                       title: name,
                     })
                   }
-                  className="-my-1 flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-sm text-left hover:underline"
+                  className="-my-1 flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-sm text-left hover:[&_.title]:underline"
                 >
                   <span className="min-w-0">{text}</span>
                   <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />

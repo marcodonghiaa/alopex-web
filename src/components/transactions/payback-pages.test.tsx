@@ -92,8 +92,15 @@ describe("A payback by hand, from page to page", () => {
   it("leaves Income, shows under Transfers with its person, and Undo brings it back", async () => {
     await c.from("transactions").insert([credit("pay")] as never);
     visit(<Income />);
+    const net = async () => {
+      const text = (await screen.findByText(/Net after spending/)).textContent!;
+      return Number(text.replace(/[^\d.−]/g, "").replace("−", "-"));
+    };
+    const before = await net();
     await press("Details of Nora Verdi");
     await record();
+    // The 20 received no longer counts, in the net line too.
+    await waitFor(async () => expect(await net()).toBeCloseTo(before - 20, 2));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Details of Nora Verdi" })).toBeNull(),
     );

@@ -121,7 +121,7 @@ function Answer({
   if (payment.payback_contact !== null) {
     const isPayback = payment.payback_contact !== "";
     return (
-      <GroupedList className="space-y-3 p-4">
+      <div className="space-y-3 rounded-lg bg-card p-4">
         <p className="text-sm">
           {isPayback
             ? "Counts as money paid back to you, not as income."
@@ -132,7 +132,7 @@ function Answer({
           label={isPayback ? "Undo payback" : "Undo"}
           onUndone={onUndone}
         />
-      </GroupedList>
+      </div>
     );
   }
   const reason = notPaybackReason(payment);

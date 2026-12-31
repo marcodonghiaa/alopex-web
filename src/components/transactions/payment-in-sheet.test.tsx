@@ -165,6 +165,8 @@ describe("Which bills it paid", () => {
   it("suggests the oldest bill, and lets you move the money to another one", async () => {
     await seed(bill("a", "Bar", { booking_date: "2026-10-01" }), bill("b", "Pizzeria"), credit(15));
     await pickNora();
+    // Nora alone owes the rest, so there is nothing to have shared out.
+    expect(screen.queryByText(/equal parts/i)).toBeNull();
     expect(amount(/^Amount for Bar/).value).toBe("15");
     expect(screen.queryByRole("textbox", { name: /^Amount for Pizzeria/ })).toBeNull();
     await userEvent.click(screen.getByRole("checkbox", { name: /Bar/ }));
