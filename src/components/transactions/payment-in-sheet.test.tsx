@@ -253,9 +253,7 @@ describe("Which bills it paid", () => {
       await retype(screen.getByRole("textbox", { name: "Ben" }), ben);
       await press("Save");
       await waitFor(() => expect(screen.queryByRole("textbox", { name: "Ben" })).toBeNull());
-      await waitFor(() =>
-        expect(screen.getByRole("dialog")).toHaveTextContent(`€${nora}.00 open`),
-      );
+      await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent(`€${nora}.00 open`));
     };
     await correct("25", "15");
     expect(amount(/^Amount for Bar/).value).toBe("12");
