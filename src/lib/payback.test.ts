@@ -585,6 +585,7 @@ describe("undoChanges", () => {
         paymentIn({ payback_contact: "Anna", flow_type: "transfer" }),
         [use("share", { amount: 39 }), use("gap_ignored", { amount: 1 })],
         [bill("Bar", { currency: "USD" })],
+        false,
         now,
       ),
     ).toEqual(["Bar, 1 Nov: Anna owes you US$40.00 again.", "The payment counts as income again."]);
@@ -596,6 +597,7 @@ describe("undoChanges", () => {
         paymentIn({ payback_contact: "Anna" }),
         [use("share", { amount: 39 })],
         [bill("Bar", { deleted: true })],
+        false,
         now,
       )[0],
     ).toBe("A deleted bill no longer counts as paid.");
@@ -610,6 +612,14 @@ describe("undoChanges", () => {
     ]);
   });
 
+  it("says when the payer stays remembered as that person", () => {
+    const payment = paymentIn({ payback_contact: "Anna" });
+    expect(undoChanges(payment, [], [], true)).toEqual([
+      "The payment counts as income again.",
+      "Alopex still remembers that this sender is Anna.",
+    ]);
+  });
+
   it("covers bills settled whole, before amounts per person", () => {
     expect(
       undoChanges(
@@ -619,6 +629,7 @@ describe("undoChanges", () => {
           bill("Bar", { settled_by_ref: "p1" }),
           bill("Shop", { settled_by_ref: "p1", credit_debit_indicator: "CRDT" }),
         ],
+        false,
         now,
       ).slice(0, 2),
     ).toEqual([
@@ -646,6 +657,7 @@ describe("undoChanges", () => {
         }),
       ],
       [bill("Bar")],
+      false,
       now,
     );
     expect(lines).toEqual([

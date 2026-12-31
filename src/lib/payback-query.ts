@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { PaybackBill, PaybackPreview, PaybackUse, PaymentIn } from "@/lib/payback";
+import { payerKey, payerNameOf } from "@/lib/payer";
 import { isMissingFunction, type PgError } from "@/lib/pg-errors";
 import { readPages } from "@/lib/read-pages";
 import { NO_NAME, personKey } from "@/lib/splits";
@@ -132,9 +133,13 @@ export async function fetchPaybackBills(payment: TxKey, contact: string): Promis
 }
 
 /** What a saved payback did: its uses, and the bills they or the payback itself settled. */
-export async function fetchPaybackEffects(
-  key: TxKey,
-): Promise<{ payment: PaymentIn; uses: Array<PaybackUse>; bills: Array<PaybackBill> }> {
+export async function fetchPaybackEffects(key: TxKey): Promise<{
+  payment: PaymentIn;
+  uses: Array<PaybackUse>;
+  bills: Array<PaybackBill>;
+  /** This sender is remembered as the person of this payback. */
+  stillLinked: boolean;
+}> {
   const account = key.account_uid!;
   const ref = key.entry_reference;
   const [payment, uses, settled] = await Promise.all([
@@ -153,6 +158,17 @@ export async function fetchPaybackEffects(
   ]);
   const error = uses.error ?? settled.error;
   if (error) throw error;
+  const payer = payerKey(payerNameOf(payment));
+  let stillLinked = false;
+  if (payer && payment.payback_contact) {
+    const link = await supabase
+      .from("payer_links")
+      .select("contact")
+      .eq("payer_key", payer)
+      .maybeSingle();
+    if (link.error) throw link.error;
+    stillLinked = link.data?.contact === payment.payback_contact;
+  }
   const settledBy = new Map((settled.data ?? []).map((b) => [txId(b), b.settled_by_ref]));
   const wanted = new Map<string, TxKey>();
   for (const b of settled.data ?? []) wanted.set(txId(b), b);
@@ -191,5 +207,5 @@ export async function fetchPaybackEffects(
       };
     }),
   );
-  return { payment, uses: uses.data ?? [], bills };
+  return { payment, uses: uses.data ?? [], bills, stillLinked };
 }

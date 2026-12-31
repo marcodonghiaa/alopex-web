@@ -118,8 +118,9 @@ export function ambiguousNumberHint(input: string): string | null {
 }
 
 /** A number to put back in an input box: the chosen decimal mark, no grouping, Latin digits. */
-export const inputNumber = (value: number, maxDigits = 20): string =>
+export const inputNumber = (value: number, maxDigits = 20, minDigits = 0): string =>
   numberFormat({
+    minimumFractionDigits: minDigits,
     maximumFractionDigits: maxDigits,
     useGrouping: false,
     numberingSystem: "latn",

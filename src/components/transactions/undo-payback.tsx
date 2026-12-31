@@ -47,11 +47,14 @@ export function UndoPayback({
         <div>
           <p className="font-medium text-foreground">If you undo this:</p>
           <ul aria-label="What changes" className="mt-1 list-disc space-y-1 pl-5 font-figure">
-            {undoChanges(effects.data.payment, effects.data.uses, effects.data.bills).map(
-              (line, i) => (
-                <li key={i}>{line}</li>
-              ),
-            )}
+            {undoChanges(
+              effects.data.payment,
+              effects.data.uses,
+              effects.data.bills,
+              effects.data.stillLinked,
+            ).map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
           </ul>
         </div>
       )}

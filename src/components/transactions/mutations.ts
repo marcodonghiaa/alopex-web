@@ -682,10 +682,12 @@ type PaybackVars = {
   /** Says what happened (the toast with Undo). Runs from here, so it still runs if the page closed. */
   announce?: (result: PaybackResult) => void;
 };
-const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACK_BILLS_KEY, PAYBACKS_KEY];
-function refetchPayback(queryClient: QueryClient) {
+const PAYBACK_KEYS = ["payback-candidates", "splits", PAYBACKS_KEY];
+/** `bills`: also what an open picker shows. Off after saving: a saved payment has none to pick. */
+function refetchPayback(queryClient: QueryClient, bills = true) {
   refetchFlows(queryClient);
-  for (const k of PAYBACK_KEYS) void queryClient.invalidateQueries({ queryKey: [k] });
+  for (const k of bills ? [...PAYBACK_KEYS, PAYBACK_BILLS_KEY] : PAYBACK_KEYS)
+    void queryClient.invalidateQueries({ queryKey: [k] });
 }
 
 /**
@@ -753,7 +755,7 @@ export function useApplyPaybackMutation(queryClient: QueryClient) {
     },
     onSuccess: (result, { announce }) => announce(result),
     onError: (error) => saveFailed("Couldn't save", error),
-    onSettled: () => refetchPayback(queryClient),
+    onSettled: (_result, error) => refetchPayback(queryClient, error !== null),
   });
 }
 

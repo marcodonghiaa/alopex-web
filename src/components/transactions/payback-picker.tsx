@@ -253,6 +253,8 @@ interface Typed {
   text: string;
 }
 const cents = (value: number) => Math.round(value * 100);
+/** An amount for its box: "20", but "14.60". */
+const amountText = (value: number) => inputNumber(value, 2, cents(value) % 100 === 0 ? 0 : 2);
 const OFF: Typed = { on: false, text: "" };
 
 /** The bills as typed, with the numbers they were typed for. */
@@ -266,7 +268,7 @@ interface Form {
 }
 const suggested = (shares: Array<PaybackShare>): Form => ({
   shares,
-  typed: shares.map((s) => (s.amount > 0 ? { on: true, text: inputNumber(s.amount, 2) } : OFF)),
+  typed: shares.map((s) => (s.amount > 0 ? { on: true, text: amountText(s.amount) } : OFF)),
   touched: false,
   inFull: null,
 });
@@ -291,7 +293,7 @@ function carryOver(form: Form, shares: Array<PaybackShare>, total: number): Form
     const open = cents(shares[i]!.open_value);
     const next = Math.max(Math.min(whole ? open : Math.min(cents(amount), open), left), 0);
     left -= next;
-    return { on: true, text: next > 0 ? inputNumber(next / 100, 2) : "" };
+    return { on: true, text: next > 0 ? amountText(next / 100) : "" };
   });
   return { shares, typed, touched: true, inFull: null };
 }
@@ -350,7 +352,7 @@ function BillsForm({
     const others = picked.reduce((sum, p, j) => (j === i ? sum : sum + cents(p.amount ?? 0)), 0);
     const left = Math.max(cents(payment.amount) - others, 0) / 100;
     const amount = Math.min(shares[i]!.open_value, left);
-    change(i, { on, text: on && amount > 0 ? inputNumber(amount, 2) : "" });
+    change(i, { on, text: on && amount > 0 ? amountText(amount) : "" });
   };
   const save = () => {
     const sent = plan.send(inFull === true);
