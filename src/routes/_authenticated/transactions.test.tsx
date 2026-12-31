@@ -1718,6 +1718,24 @@ describe("Money not counted yet on Activity", () => {
     );
   });
 
+  it("records it once on a double click", async () => {
+    rows["splitwise_balances"] = [owes("Ben", 12)];
+    rpcResult = { data: { settled: [], left_eur: null, linked: false }, error: null };
+    show(credit());
+    await open(/To review \(1\)/);
+    await click("Answer by hand");
+    await click("Payback");
+    await userEvent.selectOptions(await screen.findByLabelText(/Who paid you €80.00/), "Ben");
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(paybacks()).toHaveLength(1);
+  });
+
   it("offers Payback for one payment at a time", async () => {
     rows["splitwise_balances"] = [owes("Anna", 30)];
     show(credit(), credit({ entry_reference: "c2", amount: 45 }));

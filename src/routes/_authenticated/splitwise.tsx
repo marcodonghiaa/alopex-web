@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SplitwisePanel } from "@/components/import/splitwise-panel";
 import { IMPORT_KEY, undoSplitwiseImport, type RpcClient } from "@/lib/import/splitwise-commit";
 import type { ImportDone } from "@/components/import/splitwise-review";
@@ -233,9 +233,19 @@ function SplitwisePage() {
     (rates.isPending && !balances.isError && !retryingRates);
   const busy = record.isPending && record.variables ? txId(record.variables.payment) : null;
 
+  // Two clicks before the screen draws again would both answer, and the second one fail.
+  const answering = useRef(false);
+  const answer = (vars: Parameters<typeof record.mutate>[0]) => {
+    if (record.isPending || answering.current) return;
+    answering.current = true;
+    record.mutate(vars, {
+      onSettled: () => {
+        answering.current = false;
+      },
+    });
+  };
   const confirmPayback = (payment: PaybackCandidate, debtor: Debtor) => {
-    if (record.isPending) return;
-    record.mutate({
+    answer({
       payment,
       contact: debtor.name,
       announce: (result) =>
@@ -252,8 +262,7 @@ function SplitwisePage() {
     });
   };
   const dismissPayback = (payment: PaybackCandidate, s: PaybackSuggestion) => {
-    if (record.isPending) return;
-    record.mutate({
+    answer({
       payment,
       contact: "",
       announce: () =>

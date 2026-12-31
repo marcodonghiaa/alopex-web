@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -120,6 +120,33 @@ describe("Who owes you", () => {
         billsBefore - 1,
       ),
     );
+  });
+
+  // protects=a good answer never shows an error; fails_when=a double click answers twice, and the
+  // database refuses the second: "Payment already checked"
+  it.each([
+    ["Yes, it's Giulia", "Giulia"],
+    ["Not a payback", ""],
+  ])("a double click on %s answers once", async (name, contact) => {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const rpc = vi.spyOn(supabase, "rpc");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    const section = await screen.findByRole("region", { name: "Did someone pay you back?" });
+    const button = within(section).getAllByRole("button", { name })[0]!;
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 200));
+    const answers = rpc.mock.calls.filter(([fn]) => String(fn) === "record_payback");
+    expect(answers).toHaveLength(1);
+    if (contact) expect(answers[0]![1]).toMatchObject({ p_contact: contact });
+    rpc.mockRestore();
   });
 
   // protects=one payment, one question: a settle-up's bank payment that To link suggests is never
