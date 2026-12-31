@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { GroupSummary } from "@/lib/import/splitwise-balances";
 import { cleanMerchantName } from "@/lib/merchant-name";
-import { money, NO_NAME, personKey, type SplitPerson } from "@/lib/splits";
+import { money, nameProblem, NO_NAME, personKey, type SplitPerson } from "@/lib/splits";
 import { formatBookingDateShort, txId, type TxKey } from "@/lib/transactions";
 import { txKey } from "@/lib/import/splitwise-match";
 
@@ -337,6 +337,8 @@ export interface PaymentIn extends TxKey {
   payback_contact: string | null;
   /** The type it had before the payback, when that was set by hand or was a transfer. */
   payback_prior_flow: string | null;
+  /** Who Alopex remembered as this payer, until you said it is not a payback. */
+  dismissed_link_contact?: string | null;
   /** The money-in half of a transfer between own accounts that is sure. */
   confirmed_transfer: boolean;
 }
@@ -383,7 +385,7 @@ export function payersFrom(
   const others: Array<string> = [];
   for (const name of [...unvalued, ...contacts]) {
     const key = personKey(name);
-    if (!key || seen.has(key) || [...name.trim()].length > 100) continue;
+    if (!key || seen.has(key) || nameProblem(name.trim())) continue;
     seen.add(key);
     others.push(name.trim());
   }
@@ -493,6 +495,8 @@ export interface PaybackBill extends TxKey {
   personal_amount: number | null;
   credit_debit_indicator: string | null;
   settled_by_ref: string | null;
+  /** Deleted since: nothing more is known about it. */
+  deleted?: boolean;
 }
 
 /** One thing a payback did, from payback_uses. */
@@ -512,7 +516,13 @@ export function undoChanges(
   bills: Array<PaybackBill>,
   now: Date = new Date(),
 ): Array<string> {
-  if (payment.payback_contact === "") return ["Alopex can ask again if this payment is a payback."];
+  if (payment.payback_contact === "") {
+    const remembered = payment.dismissed_link_contact;
+    return [
+      "Alopex can ask again if this payment is a payback.",
+      ...(remembered ? [`Alopex remembers again that this sender is ${remembered}.`] : []),
+    ];
+  }
   const name = payment.payback_contact ?? "";
   const billOf = new Map(bills.map((b) => [txId(b), b]));
   const describe = (id: string) => {
@@ -544,6 +554,7 @@ export function undoChanges(
     if (b.settled_by_ref !== null && !reopens.has(txId(b)))
       reopens.set(txId(b), cents(b.amount) - cents(b.personal_amount ?? 0));
   const lines = [...reopens].map(([id, amount]) => {
+    if (billOf.get(id)?.deleted) return "A deleted bill no longer counts as paid.";
     const { what, currency, refund } = describe(id);
     const sum = money(amount / 100, currency);
     return refund
@@ -562,6 +573,6 @@ function becomes(p: PaymentIn): string {
     p.credit_answer === null &&
     [p.creditor_name, p.debtor_name, p.remittance_info, p.bank_transaction_code].every(blank);
   return unexplained
-    ? "The payment goes back to money not counted yet, and Alopex asks what it was."
+    ? "The payment goes back to income, or to money not counted yet if Alopex can't tell what it was."
     : "The payment counts as income again.";
 }

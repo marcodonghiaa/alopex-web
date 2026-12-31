@@ -129,7 +129,7 @@ function PickPerson({
                   <button type="button" className={ROW} onClick={() => onPick(d.name)}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{d.name}</span>
-                      <span className="block text-xs text-muted-foreground">
+                      <span className="block font-figure text-xs text-muted-foreground">
                         {owesLine(d, (v) => money(v, "EUR"))}
                       </span>
                     </span>
@@ -237,8 +237,6 @@ function PickBills({
     );
   return (
     <BillsForm
-      // New numbers start the form again: old amounts would no longer fit them.
-      key={bills.dataUpdatedAt}
       payment={payment}
       name={name}
       contacts={contacts}
@@ -255,6 +253,48 @@ interface Typed {
   text: string;
 }
 const cents = (value: number) => Math.round(value * 100);
+const OFF: Typed = { on: false, text: "" };
+
+/** The bills as typed, with the numbers they were typed for. */
+interface Form {
+  shares: Array<PaybackShare>;
+  typed: Array<Typed>;
+  /** The user changed the suggestion: it is their choice from then on. */
+  touched: boolean;
+  /** The answer to "Did Anna pay in full?" */
+  inFull: boolean | null;
+}
+const suggested = (shares: Array<PaybackShare>): Form => ({
+  shares,
+  typed: shares.map((s) => (s.amount > 0 ? { on: true, text: inputNumber(s.amount, 2) } : OFF)),
+  touched: false,
+  inFull: null,
+});
+/**
+ * The bills were read again, because a share was corrected or a save refused. The user's own choice
+ * stays; only a bill that now has another amount open gets a new amount: all of it when all of it
+ * was paid before, else never more than fits.
+ */
+function carryOver(form: Form, shares: Array<PaybackShare>, total: number): Form {
+  if (!form.touched) return suggested(shares);
+  const before = new Map(form.shares.map((s, i) => [txId(s), { share: s, was: form.typed[i]! }]));
+  const kept = shares.map((s) => {
+    const old = before.get(txId(s));
+    const amount = old?.was.on ? parseOwed(old.was.text) : null;
+    const same = old === undefined || cents(old.share.open_value) === cents(s.open_value);
+    return { was: old?.was ?? OFF, amount, same, whole: amount === old?.share.open_value };
+  });
+  let left =
+    cents(total) - kept.reduce((sum, k) => sum + (k.same && k.amount ? cents(k.amount) : 0), 0);
+  const typed = kept.map(({ was, amount, same, whole }, i) => {
+    if (same || !was.on || amount === null) return was;
+    const open = cents(shares[i]!.open_value);
+    const next = Math.max(Math.min(whole ? open : Math.min(cents(amount), open), left), 0);
+    left -= next;
+    return { on: true, text: next > 0 ? inputNumber(next / 100, 2) : "" };
+  });
+  return { shares, typed, touched: true, inFull: null };
+}
 
 function BillsForm({
   payment,
@@ -279,10 +319,11 @@ function BillsForm({
   const { debtors } = useDebtors();
   const { shares } = data.preview;
   const { currency } = payment;
-  const [typed, setTyped] = useState<Array<Typed>>(() =>
-    shares.map((s) => ({ on: s.amount > 0, text: s.amount > 0 ? inputNumber(s.amount, 2) : "" })),
-  );
-  const [inFull, setInFull] = useState<boolean | null>(null);
+  const [last, setForm] = useState(() => suggested(shares));
+  const form = last.shares === shares ? last : carryOver(last, shares, payment.amount);
+  if (form !== last) setForm(form);
+  const { typed, inFull } = form;
+  const setInFull = (answer: boolean) => setForm({ ...form, inFull: answer });
   const [showNoName, setShowNoName] = useState(false);
 
   const picked = shares.map((share, i) => {
@@ -297,9 +338,13 @@ function BillsForm({
   const problem = unclear ?? plan.problem;
 
   const change = (i: number, next: Typed) => {
-    // The question is about these amounts: other amounts, another answer.
-    setInFull(null);
-    setTyped((all) => all.map((t, j) => (j === i ? next : t)));
+    setForm({
+      shares,
+      typed: typed.map((t, j) => (j === i ? next : t)),
+      touched: true,
+      // The question is about these amounts: other amounts, another answer.
+      inFull: null,
+    });
   };
   const toggle = (i: number, on: boolean) => {
     const others = picked.reduce((sum, p, j) => (j === i ? sum : sum + cents(p.amount ?? 0)), 0);
@@ -345,8 +390,8 @@ function BillsForm({
       <h3 className="text-lg font-semibold">Which bills did {name} pay?</h3>
       {shares.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {name} has no open bills in Alopex. You can still save this as a payback, so it doesn't
-          count as income.
+          {name} has no open bills this payment can go on. You can still save it as a payback, so it
+          doesn't count as income.
         </p>
       ) : (
         <GroupedList>
@@ -410,7 +455,7 @@ function BillsForm({
         </div>
       )}
       {problem ? (
-        <p id={`${id}-problem`} role="status" className="text-sm text-negative">
+        <p id={`${id}-problem`} role="status" className="font-figure text-sm text-negative">
           {problem}
         </p>
       ) : (
@@ -422,7 +467,7 @@ function BillsForm({
           </p>
         )
       )}
-      {onSplitwise > 0 && (
+      {onSplitwise > 0 && !problem && !plan.ask && plan.notPlaced > 0 && (
         <p className="text-sm text-muted-foreground">
           {name} owes you <span className="font-figure">{money(onSplitwise, "EUR")}</span> on
           Splitwise. If this payment covers that, record it in Splitwise too.

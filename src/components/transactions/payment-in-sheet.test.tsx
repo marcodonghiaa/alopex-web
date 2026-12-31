@@ -217,6 +217,29 @@ describe("Which bills it paid", () => {
     expect(await open("a", "ben")).toBe(10);
   });
 
+  // protects=the user's own choice of bill, when correcting a share reads the bills again
+  it("keeps the bill you chose when you then correct its shares", async () => {
+    await seed(
+      bill("a", "Bar", { booking_date: "2026-10-01" }),
+      bill("b", "Pizzeria", { amount: 60, owed_by: "Nora, Ben" }),
+      credit(20),
+    );
+    await pickNora();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Bar/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Pizzeria/ }));
+    expect(amount(/^Amount for Pizzeria/).value).toBe("20");
+    await press(/^Change shares: Pizzeria/);
+    await retype(await screen.findByRole("textbox", { name: "Nora" }), "15");
+    await retype(screen.getByRole("textbox", { name: "Ben" }), "25");
+    await press("Save");
+    // Nora's whole part was ticked, so it follows the correction; Bar stays out.
+    await waitFor(() => expect(amount(/^Amount for Pizzeria/).value).toBe("15"));
+    expect(screen.getByRole("checkbox", { name: /Bar/ })).not.toBeChecked();
+    await press("Save payback");
+    await waitFor(async () => expect(await open("b")).toBe(0));
+    expect(await open("a")).toBe(20);
+  });
+
   it("asks for a name on a bill that has none, and then lists it", async () => {
     await seed(bill("n", "Trattoria", { owed_by: null }), credit(20));
     await pickNoName();
@@ -250,6 +273,17 @@ describe("Which bills it paid", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent(
       /€12\.00 on Splitwise.*record it in Splitwise too/,
     );
+  });
+
+  it("does not mention Splitwise when the bills use all the money", async () => {
+    const row = { group_name: "Trip", currency: "EUR", basis: "pairwise" };
+    await c.from("splitwise_balances").insert([
+      { ...row, person: "Alex", balance: 12, is_me: true },
+      { ...row, person: "Nora", balance: -12, is_me: false },
+    ] as never);
+    await seed(bill("a", "Bar"), credit(20));
+    await pickNora();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/Splitwise/);
   });
 
   it("offers to try again when the bills can't load", async () => {
@@ -343,6 +377,40 @@ describe("The payment's details", () => {
     await waitFor(async () => expect(await open("a")).toBe(20));
     expect(onClose).toHaveBeenCalled();
     expect(await payment()).toMatchObject({ payback_contact: null });
+  });
+
+  it("still undoes when a bill it paid was deleted since", async () => {
+    await seed(
+      bill("a", "Bar", { owed_settled: true, settled_by_account: ACC, settled_by_ref: "pay" }),
+      credit(20, { payback_contact: "Nora", flow_type: "transfer" }),
+    );
+    const from = c.from.bind(c) as (table: string) => unknown;
+    show();
+    await screen.findByText("Payback from Nora");
+    // The database hides deleted payments from this view.
+    const none = {
+      select: () => none,
+      eq: () => none,
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    };
+    c.from = ((table: string) => (table === "v_transactions_eur" ? none : from(table))) as never;
+    await press("Undo payback");
+    const changes = await screen.findByRole("list", { name: "What changes" });
+    expect(changes).toHaveTextContent("A deleted bill no longer counts as paid.");
+    expect(screen.getByRole("button", { name: "Undo payback" })).toBeEnabled();
+  });
+
+  it("does not undo blindly when what changes can't load", async () => {
+    await seed(credit(20, { payback_contact: "Nora", flow_type: "transfer" }));
+    const from = c.from.bind(c) as (table: string) => unknown;
+    c.from = ((table: string) => {
+      if (table === "payback_uses") throw new Error("offline");
+      return from(table);
+    }) as never;
+    show();
+    await press("Undo payback");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what this changes");
+    expect(screen.getByRole("button", { name: "Undo payback" })).toBeDisabled();
   });
 
   it("lets you take back 'not a payback'", async () => {

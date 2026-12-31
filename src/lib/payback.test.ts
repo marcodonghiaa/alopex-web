@@ -590,6 +590,26 @@ describe("undoChanges", () => {
     ).toEqual(["Bar, 1 Nov: Anna owes you US$40.00 again.", "The payment counts as income again."]);
   });
 
+  it("names a deleted bill without an amount: it is in no total any more", () => {
+    expect(
+      undoChanges(
+        paymentIn({ payback_contact: "Anna" }),
+        [use("share", { amount: 39 })],
+        [bill("Bar", { deleted: true })],
+        now,
+      )[0],
+    ).toBe("A deleted bill no longer counts as paid.");
+  });
+
+  it("says that a remembered payer comes back with 'not a payback'", () => {
+    expect(
+      undoChanges(paymentIn({ payback_contact: "", dismissed_link_contact: "Anna" }), [], []),
+    ).toEqual([
+      "Alopex can ask again if this payment is a payback.",
+      "Alopex remembers again that this sender is Anna.",
+    ]);
+  });
+
   it("covers bills settled whole, before amounts per person", () => {
     expect(
       undoChanges(
@@ -640,7 +660,7 @@ describe("undoChanges", () => {
     [{ payback_prior_flow: "income" }, "The payment counts as income again."],
     [
       { creditor_name: null, debtor_name: null },
-      "The payment goes back to money not counted yet, and Alopex asks what it was.",
+      "The payment goes back to income, or to money not counted yet if Alopex can't tell what it was.",
     ],
     [
       { creditor_name: null, debtor_name: null, credit_answer: "interest" },

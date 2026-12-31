@@ -338,13 +338,16 @@ describe("Make a rule in the transaction sheet", () => {
 
 describe("Transactions page when an extra source fails to load", () => {
   // protects=a failed Splitwise or account query is reported, not shown as missing rows or labels;
-  // fails_when=the page ignores the error state of its shares, accounts or transfers queries
-  it.each(["v_splitwise_eur", "accounts"])("shows an error when %s fails", async (table) => {
-    failTable = table;
-    renderPage();
-    expect((await screen.findByRole("alert")).textContent).toContain("boom");
-    failTable = null;
-  });
+  // fails_when=the page ignores the error state of its shares, accounts, transfers or paybacks queries
+  it.each(["v_splitwise_eur", "accounts", "transactions"])(
+    "shows an error when %s fails",
+    async (table) => {
+      failTable = table;
+      renderPage();
+      expect((await screen.findByRole("alert")).textContent).toContain("boom");
+      failTable = null;
+    },
+  );
 
   it("shows no error when everything loads", async () => {
     renderPage();

@@ -98,6 +98,7 @@ export function tx(
     owed_settled: false,
     payback_contact: null,
     payback_prior_flow: null,
+    dismissed_link_contact: null,
     payback_prior_source: null,
     personal_amount: null,
     raw: null,

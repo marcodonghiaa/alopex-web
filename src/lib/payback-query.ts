@@ -24,7 +24,7 @@ export async function fetchPaymentIn(key: TxKey): Promise<PaymentIn> {
     supabase
       .from("transactions")
       .select(
-        "account_uid, entry_reference, credit_debit_indicator, amount, currency, booking_date, creditor_name, debtor_name, remittance_info, bank_transaction_code, flow_type, flow_source, refund_of, personal_amount, import_batch_id, own_counterparty, credit_answer, pending, payback_contact, payback_prior_flow",
+        "account_uid, entry_reference, credit_debit_indicator, amount, currency, booking_date, creditor_name, debtor_name, remittance_info, bank_transaction_code, flow_type, flow_source, refund_of, personal_amount, import_batch_id, own_counterparty, credit_answer, pending, payback_contact, payback_prior_flow, dismissed_link_contact",
       )
       .eq("account_uid", account)
       .eq("entry_reference", key.entry_reference)
@@ -170,8 +170,21 @@ export async function fetchPaybackEffects(
         )
         .eq("account_uid", bill.account_uid!)
         .eq("entry_reference", bill.entry_reference)
-        .single();
+        .maybeSingle();
       if (failed) throw failed;
+      // The view hides deleted payments. One of those must not stand in the way of undoing.
+      if (!data)
+        return {
+          ...bill,
+          creditor_name: null,
+          booking_date: null,
+          currency: payment.currency,
+          amount: 0,
+          personal_amount: null,
+          credit_debit_indicator: null,
+          settled_by_ref: settledBy.get(id) ?? null,
+          deleted: true,
+        };
       return {
         ...(data as Omit<PaybackBill, "settled_by_ref">),
         settled_by_ref: settledBy.get(id) ?? null,

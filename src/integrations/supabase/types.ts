@@ -1159,6 +1159,7 @@ export type Database = {
           raw: Json | null;
           remittance_info: string | null;
           payback_contact: string | null;
+          dismissed_link_contact: string | null;
           payback_prior_flow: string | null;
           payback_prior_source: string | null;
           settled_at: string | null;
@@ -1204,6 +1205,7 @@ export type Database = {
           raw?: Json | null;
           remittance_info?: string | null;
           payback_contact?: string | null;
+          dismissed_link_contact?: string | null;
           payback_prior_flow?: string | null;
           payback_prior_source?: string | null;
           settled_at?: string | null;
@@ -1249,6 +1251,7 @@ export type Database = {
           raw?: Json | null;
           remittance_info?: string | null;
           payback_contact?: string | null;
+          dismissed_link_contact?: string | null;
           payback_prior_flow?: string | null;
           payback_prior_source?: string | null;
           settled_at?: string | null;
