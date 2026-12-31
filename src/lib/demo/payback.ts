@@ -12,8 +12,8 @@ import {
 // "This is a payback": the database's preview_payback and apply_payback, on the demo's tables.
 
 type Key = { account_uid: string; entry_reference: string };
-const cents = (n: number) => Math.round(n * 100);
-const isRow = (t: Tx, key: { account_uid: unknown; entry_reference: unknown }) =>
+export const cents = (n: number) => Math.round(n * 100);
+export const isRow = (t: Tx, key: { account_uid: unknown; entry_reference: unknown }) =>
   t.account_uid === key.account_uid && t.entry_reference === key.entry_reference;
 
 /** Mirror of can_be_payback. */
@@ -56,7 +56,7 @@ const contactOf = (args: Record<string, unknown>) => String(args["p_contact"] ??
 const noContact = (contact: string) => ["", "not assigned"].includes(contact.toLowerCase());
 
 /** Mirror of value_in_payback, on the day the payback arrived: null without a rate. */
-function valueIn(db: DemoDb, open: number, currency: string, credit: Tx): number | null {
+export function valueIn(db: DemoDb, open: number, currency: string, credit: Tx): number | null {
   if (currency === credit.currency) return open;
   const from = rateToEur(db, currency, credit.booking_date);
   const to = rateToEur(db, credit.currency, credit.booking_date);

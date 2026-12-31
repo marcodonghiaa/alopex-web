@@ -318,7 +318,6 @@ function BillsForm({
   const apply = useApplyPaybackMutation(queryClient);
   const undo = useUndoPaybackMutation(queryClient);
   const split = useSplitMutation(queryClient, "");
-  const { debtors } = useDebtors();
   const { shares } = data.preview;
   const { currency } = payment;
   const [last, setForm] = useState(() => suggested(shares));
@@ -377,7 +376,6 @@ function BillsForm({
     });
   };
 
-  const onSplitwise = debtors.find((d) => personKey(d.name) === personKey(name))?.onSplitwise ?? 0;
   const editor = (bill: PickerBill, action: string) => (
     <SplitEditor
       tx={bill}
@@ -465,15 +463,9 @@ function BillsForm({
         plan.notPlaced > 0 && (
           <p className="text-sm text-muted-foreground">
             <span className="font-figure">{money(plan.notPlaced, currency)}</span> is not placed on
-            a bill. It won't count as income.
+            a bill. It won't count as income. It waits in Money to place, on Who owes you.
           </p>
         )
-      )}
-      {onSplitwise > 0 && !problem && !plan.ask && plan.notPlaced > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {name} owes you <span className="font-figure">{money(onSplitwise, "EUR")}</span> on
-          Splitwise. If this payment covers that, record it in Splitwise too.
-        </p>
       )}
       {plan.ask && (
         <fieldset

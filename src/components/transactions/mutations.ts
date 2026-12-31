@@ -1,5 +1,11 @@
-import { useMutation, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import type { PaybackResult, PaybackSent } from "@/lib/payback";
+import type { SentToSplitwise, Unplaced } from "@/lib/not-placed";
 import { needsPaybackUpdate, PAYBACK_BILLS_KEY, PAYBACKS_KEY } from "@/lib/payback-query";
 import {
   joinNames,
@@ -763,13 +769,87 @@ export function useApplyPaybackMutation(queryClient: QueryClient) {
   });
 }
 
+/** Saves an answer about money to place. The cards stay off until the list is read again. */
+function useAnswerMoney<R, V extends { payback: Unplaced; announce: (result: R) => void }>(
+  queryClient: QueryClient,
+  title: string,
+  save: (vars: V) => PromiseLike<{ data: unknown; error: PgError | null }>,
+) {
+  return useMutation<R, Error, V>({
+    scope: PAYBACK_SCOPE,
+    mutationFn: async (vars) => {
+      const { data, error } = await save(vars);
+      if (error) throw needsPaybackUpdate(error);
+      return data as R;
+    },
+    onSuccess: (result, { payback, announce }) => {
+      // Its one-tap Undo would now take back more than it says.
+      toast.dismiss(paybackToastId(payback));
+      announce(result);
+    },
+    onError: (error) => saveFailed(title, error),
+    onSettled: () => refetchPayback(queryClient),
+  });
+}
+
+/** Puts money of a payback on one payment, or counts it toward what that person owes in Splitwise. */
+export function usePlacePaybackMutation(queryClient: QueryClient) {
+  type Result = { placed: number; not_placed: number; splitwise?: Array<SentToSplitwise> };
+  type Vars = {
+    payback: Unplaced;
+    to: TxKey | "splitwise";
+    /** In the payback's currency. */
+    amount: number;
+    announce: (result: Result) => void;
+  };
+  return useAnswerMoney<Result, Vars>(
+    queryClient,
+    "Couldn't place this money",
+    ({ payback, to, amount }) =>
+      supabase.rpc("place_payback", {
+        p_account: payback.account_uid,
+        p_ref: payback.entry_reference,
+        p_amount: amount,
+        ...(to === "splitwise"
+          ? { p_splitwise: true }
+          : { p_bill_account: to.account_uid!, p_bill_ref: to.entry_reference }),
+      }),
+  );
+}
+
+/** Stops asking about the money of a payback that is on nothing. */
+export function useDismissPaybackMutation(queryClient: QueryClient) {
+  type Result = { dismissed: number };
+  type Vars = { payback: Unplaced; announce: (result: Result) => void };
+  return useAnswerMoney<Result, Vars>(queryClient, "Couldn't dismiss this", ({ payback }) =>
+    supabase.rpc("dismiss_payback", {
+      p_account: payback.account_uid,
+      p_ref: payback.entry_reference,
+    }),
+  );
+}
+
 /** Names the "marked as paid back" message, so undoing from the list can take it away. */
 export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
+
+const UNDO_PAYBACK_KEY = ["undo-payback"];
+/** Whether this payback was undone, from anywhere in the app, after that moment (in ms). */
+export function useUndoneSince(): (payment: TxKey, since: number) => boolean {
+  const undone = useMutationState({
+    filters: { mutationKey: UNDO_PAYBACK_KEY, status: "success" },
+    select: (m) => ({
+      id: txId((m.state.variables as { payment: TxKey }).payment),
+      at: m.state.submittedAt,
+    }),
+  });
+  return (payment, since) => undone.some((u) => u.id === txId(payment) && u.at >= since);
+}
 
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
   type Vars = { payment: TxKey; forget: boolean; transferAnswer?: string | undefined };
   return useMutation<void, Error, Vars>({
+    mutationKey: UNDO_PAYBACK_KEY,
     scope: PAYBACK_SCOPE,
     mutationFn: async ({ payment, forget, transferAnswer }) => {
       const { error } = await supabase.rpc("undo_payback", {

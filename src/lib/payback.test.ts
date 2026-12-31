@@ -312,7 +312,7 @@ describe("paybackMessage", () => {
         true,
         money,
       ),
-    ).toBe("Marked as Mar paying you back. Record it in Splitwise too.");
+    ).toBe("Marked as Mar paying you back. Say where it goes in Money to place, on Who owes you.");
     expect(
       paybackMessage(
         "Mar",
@@ -320,7 +320,9 @@ describe("paybackMessage", () => {
         false,
         money,
       ),
-    ).toMatch(/No bill was fully covered/);
+    ).toBe(
+      "Marked as Mar paying you back. No bill was fully covered, so none was settled. Say where it goes in Money to place, on Who owes you.",
+    );
   });
 });
 
@@ -662,7 +664,23 @@ describe("undoChanges", () => {
     );
     expect(lines).toEqual([
       "€12.00 no longer counts toward Splitwise.",
+      "If you recorded this in Splitwise, remove it there too.",
       "Bar, 1 Nov: your part goes back up by €3.00.",
+      "€1.00 you dismissed is no longer dismissed.",
+      "The payment counts as income again.",
+    ]);
+  });
+
+  it("asks once to remove it in Splitwise, however many groups it went to", () => {
+    const sent = { bill_ref: null, amount: null, payback_currency: "EUR" };
+    const uses = [
+      use("splitwise", { ...sent, payback_amount: 5 }),
+      use("splitwise", { ...sent, payback_amount: 4 }),
+    ];
+    expect(undoChanges(paymentIn({ payback_contact: "Anna" }), uses, [], false, now)).toEqual([
+      "€5.00 no longer counts toward Splitwise.",
+      "€4.00 no longer counts toward Splitwise.",
+      "If you recorded this in Splitwise, remove it there too.",
       "The payment counts as income again.",
     ]);
   });

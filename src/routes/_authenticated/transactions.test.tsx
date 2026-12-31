@@ -1712,7 +1712,7 @@ describe("Money not counted yet on Activity", () => {
       ]),
     );
     expect(toastSuccess).toHaveBeenCalledWith(
-      "Marked as Ben paying you back. Record it in Splitwise too.",
+      "Marked as Ben paying you back. Say where it goes in Money to place, on Who owes you.",
       // The name "Undo payback" in the list uses to take this message away.
       expect.objectContaining({ id: "payback:tr|c1" }),
     );

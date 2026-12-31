@@ -389,6 +389,27 @@ export function dailyTransactions(n: number, todayNum: number): Array<Tx> {
         flow_source: "user",
       }),
     );
+  // Paybacks already recorded that lowered nothing: Who owes you asks where their money goes. One
+  // for each answer: a bill, Splitwise, and a payment to choose.
+  for (const [back, person, payer, amount] of [
+    [6, "Ben", "BEN KLEIN", 8],
+    [7, "Sofia", "SOFIA MARINO", 20],
+    [34, "Marta", "MARTA GALLI", 12.5],
+  ] as const)
+    if (n === todayNum - back)
+      out.push(
+        tx({
+          entry_reference: `demo-${date}-${person.toLowerCase()}-paid-back`,
+          booking_date: date,
+          amount,
+          category: "Transfer",
+          debtor_name: payer,
+          credit_debit_indicator: "CRDT",
+          flow_type: "transfer",
+          flow_source: "user",
+          payback_contact: person,
+        }),
+      );
   // Today's card payment the bank hasn't booked yet: shown as Pending until it does.
   if (n === todayNum)
     out.push(

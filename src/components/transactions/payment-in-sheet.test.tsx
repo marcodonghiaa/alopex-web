@@ -296,7 +296,7 @@ describe("Which bills it paid", () => {
     await press(/Bills with no name/);
   };
 
-  it("reminds you to record in Splitwise what is owed there", async () => {
+  it("says where the money waits, and leaves the Splitwise reminder to that place", async () => {
     const row = {
       group_name: "Trip",
       currency: "EUR",
@@ -310,8 +310,9 @@ describe("Which bills it paid", () => {
     await seed(credit(12));
     await pickNora();
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      /€12\.00 on Splitwise.*record it in Splitwise too/,
+      "€12.00 is not placed on a bill. It won't count as income. It waits in Money to place, on Who owes you.",
     );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Splitwise");
   });
 
   it("does not mention Splitwise when the bills use all the money", async () => {

@@ -289,10 +289,13 @@ export function paybackMessage(
   money: (eur: number) => string,
 ): string {
   const n = result.settled.length;
+  // Nothing was lowered, so all of it waits on the page. Splitwise is asked about there, once some
+  // of the money really goes to it.
+  const where = "Say where it goes in Money to place, on Who owes you.";
   if (n === 0)
     return splitwiseOnly
-      ? `Marked as ${name} paying you back. Record it in Splitwise too.`
-      : `Marked as ${name} paying you back. No bill was fully covered, so none was settled.`;
+      ? `Marked as ${name} paying you back. ${where}`
+      : `Marked as ${name} paying you back. No bill was fully covered, so none was settled. ${where}`;
   const bills = n === 1 ? "1 bill" : `${n} bills`;
   const left =
     result.left_eur && result.left_eur >= 0.01 ? `, ${money(result.left_eur)} left over` : "";
@@ -539,11 +542,11 @@ export function undoChanges(
   };
   const reopens = new Map<string, number>();
   const placed: Array<string> = [];
+  const splitwise: Array<string> = [];
   for (const u of uses) {
-    if (u.kind === "splitwise") {
-      const amount = money(u.payback_amount ?? 0, u.payback_currency ?? payment.currency);
-      placed.push(`${amount} no longer counts toward Splitwise.`);
-    }
+    const sum = money(u.payback_amount ?? 0, u.payback_currency ?? payment.currency);
+    if (u.kind === "splitwise") splitwise.push(`${sum} no longer counts toward Splitwise.`);
+    if (u.kind === "dismissed") placed.push(`${sum} you dismissed is no longer dismissed.`);
     if (u.bill_ref === null) continue;
     const id = txId({ account_uid: u.bill_account, entry_reference: u.bill_ref });
     if (u.kind === "extra") {
@@ -551,6 +554,9 @@ export function undoChanges(
       placed.push(`${what}: your part goes back up by ${money(u.amount ?? 0, currency)}.`);
     } else reopens.set(id, (reopens.get(id) ?? 0) + cents(u.amount ?? 0));
   }
+  // Alopex can't change Splitwise, and doesn't know whether you wrote it there.
+  if (splitwise.length > 0)
+    splitwise.push("If you recorded this in Splitwise, remove it there too.");
   // Bills settled whole, from before amounts per person: all that was not yours opens again.
   for (const b of bills)
     if (b.settled_by_ref !== null && !reopens.has(txId(b)))
@@ -564,7 +570,7 @@ export function undoChanges(
       : `${what}: ${name} owes you ${sum} again.`;
   });
   const linked = stillLinked ? [`Alopex still remembers that this sender is ${name}.`] : [];
-  return [...lines, ...placed, becomes(payment), ...linked];
+  return [...lines, ...splitwise, ...placed, becomes(payment), ...linked];
 }
 
 const blank = (text: string | null) => !text?.trim();

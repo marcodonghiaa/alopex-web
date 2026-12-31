@@ -574,9 +574,10 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     }));
   const splitwise_balances: DemoDb["splitwise_balances"] = [
     ...balanceRows("Casa", [
-      ["Alex", 45.5, true],
+      ["Alex", 60.5, true],
       ["Giulia", -30.5, false],
       ["Luca", -15, false],
+      ["Sofia", -15, false],
     ]),
     ...balanceRows("Viaggio Lisbona", [
       ["Alex", -22, true],
@@ -585,8 +586,9 @@ export function generateDemoData(now: Date = new Date()): DemoDb {
     ...balanceRows(
       "Viaggio Lisbona",
       [
-        ["Alex", 18, true],
+        ["Alex", 30, true],
         ["Luca", -18, false],
+        ["Sofia", -12, false],
       ],
       "USD",
     ),

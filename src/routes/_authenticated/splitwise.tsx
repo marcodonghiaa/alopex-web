@@ -27,6 +27,8 @@ import {
   useSettleSplitMutation,
   useUndoPaybackMutation,
 } from "@/components/transactions/mutations";
+import { MoneyToPlaceCards } from "@/components/splitwise/money-to-place";
+import { fetchMoneyToPlace, UNPLACED_KEY } from "@/lib/not-placed";
 import { PaymentsToCheck } from "@/components/splitwise/payments-to-check";
 import {
   debtorsFrom,
@@ -98,6 +100,13 @@ function SplitwisePage() {
   const candidates = useQuery({
     queryKey: ["payback-candidates"],
     queryFn: fetchPaybackCandidates,
+    staleTime: 60_000,
+    retry: false,
+  });
+  // Money people paid back that lowered no debt yet.
+  const toPlace = useQuery({
+    queryKey: UNPLACED_KEY,
+    queryFn: fetchMoneyToPlace,
     staleTime: 60_000,
     retry: false,
   });
@@ -219,6 +228,7 @@ function SplitwisePage() {
   // A retry of the rates keeps the lists on screen.
   const asking =
     candidates.isPending ||
+    toPlace.isPending ||
     !toLink.settled ||
     (rates.isPending && !balances.isError && !retryingRates);
   const busy = record.isPending && record.variables ? txId(record.variables.payment) : null;
@@ -369,6 +379,16 @@ function SplitwisePage() {
         busy={busy}
         onConfirm={confirmPayback}
         onDismiss={dismissPayback}
+        afterLast="split-bills"
+      />
+      {toPlace.isError && (
+        <Alert className="mt-8">
+          Couldn't load your money to place. Everything else on this page still works.
+        </Alert>
+      )}
+      <MoneyToPlaceCards
+        // After a failed read the old cards may already be answered.
+        items={toPlace.isError ? [] : (toPlace.data ?? [])}
         afterLast="split-bills"
       />
 
