@@ -142,6 +142,12 @@ export const myShare = (tx: Pick<TransactionRow, "amount" | "personal_amount">):
 export const isSplit = (tx: Pick<TransactionRow, "amount" | "personal_amount">): boolean =>
   tx.personal_amount != null && myShare(tx) < Math.abs(tx.amount ?? 0);
 
+/** What others still owe on a split charge, after the `paid` they already gave back. */
+export const stillOwed = (
+  tx: Pick<TransactionRow, "amount" | "personal_amount">,
+  paid = 0,
+): number => Math.max(0, Math.round((Math.abs(tx.amount ?? 0) - myShare(tx) - paid) * 100) / 100);
+
 /** Money out paid entirely for others (my share is 0): counts nothing, listed apart. */
 export const isPaidForOthers = (
   tx: Pick<TransactionRow, "amount" | "personal_amount" | "credit_debit_indicator">,

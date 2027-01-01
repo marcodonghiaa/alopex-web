@@ -1,5 +1,5 @@
 import { dateLocale } from "@/lib/locale";
-import { fetchSplitContacts } from "@/lib/splits";
+import { fetchPaidShares, fetchSplitContacts } from "@/lib/splits";
 import { EmptyState } from "@/components/empty-state";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { makeRuleAction } from "@/lib/rules";
@@ -61,7 +61,7 @@ import {
 import { BulkCategoryPicker } from "@/components/transactions/pickers";
 import { TransfersSection } from "@/components/transactions/transfers-section";
 import { PaymentInSheet, type OpenPayment } from "@/components/transactions/payment-in-sheet";
-import { fetchPaybacks, PAYBACKS_KEY } from "@/lib/payback-query";
+import { fetchPaybacks, PAYBACKS_KEY, paybacksNamed } from "@/lib/payback-query";
 import { ReviewSection } from "@/components/transactions/review-section";
 import { UncountedCredits } from "@/components/transactions/uncounted-credits";
 import { isDue, isAnswered, isWaiting, unexplainedCreditsQuery } from "@/lib/unexplained-credits";
@@ -177,6 +177,45 @@ async function fetchList<Row>(scope: Scope, transfers: boolean): Promise<Array<R
   }
   // A month is read page by page: past the server's row cap its oldest days would go missing.
   return readPages<Row>((from, to) => query().range(from, to));
+}
+
+// References sent in one request: a longer list may not fit in its address.
+const REFS_PER_READ = 100;
+
+/**
+ * Transfers a search finds: by the bank's name or the note, and the paybacks by the name they are
+ * shown with ("Payback from Anna"), which only the app knows.
+ */
+async function searchTransfers(
+  query: string,
+  paybacks: Map<string, string>,
+): Promise<Array<TransferRow>> {
+  const named = paybacksNamed(paybacks, query);
+  const refs = [...new Set([...named].map((id) => id.slice(id.indexOf("|") + 1)))];
+  const reads: Array<Promise<Array<TransferRow>>> = [fetchList<TransferRow>({ query }, true)];
+  for (let i = 0; i < refs.length; i += REFS_PER_READ) {
+    const some = refs.slice(i, i + REFS_PER_READ);
+    reads.push(
+      readPages<TransferRow>((from, to) =>
+        supabase
+          .from("v_transactions_eur")
+          .select(LIST_COLUMNS)
+          .eq("flow_type", "transfer")
+          .neq("amount", 0)
+          .in("entry_reference", some)
+          .order("entry_reference", { ascending: false })
+          .order("account_uid", { ascending: false })
+          .range(from, to),
+      ),
+    );
+  }
+  const [matched, ...byName] = await Promise.all(reads);
+  const found = new Map(matched!.map((tx) => [txId(tx), tx]));
+  // A reference can occur in two accounts: keep only the paybacks themselves.
+  for (const tx of byName.flat()) if (named.has(txId(tx))) found.set(txId(tx), tx);
+  return [...found.values()]
+    .sort((a, b) => (b.booking_date ?? "").localeCompare(a.booking_date ?? ""))
+    .slice(0, SEARCH_LIMIT);
 }
 
 // Transfers the sync paired on its own, waiting for a yes or no.
@@ -387,7 +426,11 @@ function TransactionsPage({
 
   const transfersQuery = useQuery({
     queryKey: ["transfers", listKey],
-    queryFn: () => fetchList<TransferRow>(scope, true),
+    queryFn: async () => {
+      if (!("query" in scope)) return fetchList<TransferRow>(scope, true);
+      // Read again, not from the cache: right after an Undo that still has the old names.
+      return searchTransfers(scope.query, await fetchPaybacks());
+    },
     staleTime: 60_000,
     // The month on screen stays (dimmed) until the next one lands, instead of a skeleton flash.
     placeholderData: keepPreviousData,
@@ -426,6 +469,14 @@ function TransactionsPage({
     staleTime: 5 * 60_000,
   });
 
+  // What was already paid of each split charge. Under "splits", so whatever changes those
+  // (settling, a payback, a new split) refreshes this too.
+  const paidQuery = useQuery({
+    queryKey: ["splits", "paid"],
+    queryFn: fetchPaidShares,
+    staleTime: 60_000,
+  });
+
   const sharesQuery = useQuery({
     queryKey: ["splitwise-shares", listKey],
     queryFn: () => fetchShares(scope),
@@ -447,9 +498,14 @@ function TransactionsPage({
   const stale = txQuery.isPlaceholderData || sharesQuery.isPlaceholderData;
   const txLoading = txQuery.isPending || stale;
 
-  const extraError = [sharesQuery, accountsQuery, transfersQuery, creditsQuery, paybacksQuery].find(
-    (q) => q.isError,
-  )?.error;
+  const extraError = [
+    sharesQuery,
+    accountsQuery,
+    transfersQuery,
+    creditsQuery,
+    paybacksQuery,
+    paidQuery,
+  ].find((q) => q.isError)?.error;
 
   const transactions = useMemo(
     () => mergeShares(nameRefunds(txQuery.data ?? []), sharesQuery.data ?? []),
@@ -561,9 +617,16 @@ function TransactionsPage({
   const forOthersForced = search.trim() !== "" || mine.length === 0;
   const forOthersOpen = forOthers.length > 0 && (showForOthers || forOthersForced);
   const visible = forOthersOpen ? filtered : mine;
+  const filterCount = activeFilterCount({ category, bank, day, tag });
   // Nothing to list yet while a refetch may bring rows (an older cached list, rows the sync just
   // added): show loading, not an empty state that says nothing matches.
-  const listLoading = txQuery.isPending || (filtered.length === 0 && txQuery.isFetching);
+  // The same while a search hasn't been sent yet, or is still looking through the transfers.
+  const searching =
+    search.trim() !== "" &&
+    (filterCount === 0 || transactions.length === 0) &&
+    (search.trim() !== query || transfersQuery.isPending || transfersQuery.isPlaceholderData);
+  const listLoading =
+    txQuery.isPending || (filtered.length === 0 && (txQuery.isFetching || searching));
   // A row whose share crossed 0 while its sheet was open moves list as the sheet closes, taking
   // the sheet's trigger with it: focus its new Edit button, or the toggle if it went out of sight.
   const forOthersToggle = useRef<HTMLButtonElement>(null);
@@ -630,7 +693,6 @@ function TransactionsPage({
     });
   }
 
-  const filterCount = activeFilterCount({ category, bank, day, tag });
   const filtersOn = filterCount > 0 || search.trim() !== "";
   // The phone filter sheet clears its own fields; search sits outside it.
   function clearSheetFilters() {
@@ -703,6 +765,7 @@ function TransactionsPage({
     savingSplit: updateSplit.isPending && isSameTx(updateSplit.variables?.tx, tx),
     onSaveSplit: (split) => updateSplit.mutate({ tx, split }),
     splitContacts: contactsQuery.data ?? [],
+    paidBack: paidQuery.data?.get(txId(tx)),
     savingRename: isSplitwiseShare(tx)
       ? savingShare(tx)
       : renameTx.isPending && isSameTx(renameTx.variables?.tx, tx),
@@ -773,16 +836,17 @@ function TransactionsPage({
         max: formatISODate(new Date(month.getFullYear(), month.getMonth() + 1, 0)),
       };
 
+  const clearSearch = (
+    <Button variant="quiet" onClick={clearFilters} className="bg-muted">
+      Clear search
+    </Button>
+  );
   const emptyList =
-    query && transactions.length === 0 && !txLoading ? (
-      <EmptyState
-        title={`Nothing matches “${query}” in any month.`}
-        action={
-          <Button variant="quiet" onClick={clearFilters} className="bg-muted">
-            Clear search
-          </Button>
-        }
-      />
+    query && transfers.length > 0 && (filterCount === 0 || transactions.length === 0) ? (
+      // They are listed apart, below.
+      <EmptyState title={`Only transfers match “${query}”.`} action={clearSearch} />
+    ) : query && transactions.length === 0 && !txLoading ? (
+      <EmptyState title={`Nothing matches “${query}” in any month.`} action={clearSearch} />
     ) : transactions.length === 0 ? (
       <EmptyState
         title={`No transactions for ${monthLabel}.`}
