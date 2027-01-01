@@ -75,6 +75,13 @@ const renderList = (connected = true) => {
   return invalidate;
 };
 
+// Dates show without a year only in the current year, so pin "today". Timers stay real.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
   rpc.mockReset();
   rpc.mockResolvedValue({ data: {}, error: null });
