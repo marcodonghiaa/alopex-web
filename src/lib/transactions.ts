@@ -20,6 +20,8 @@ export interface TransactionRow {
   worth_it: string | null;
   personal_amount: number | null;
   owed_by: string | null;
+  /** Settled as a whole. Amounts per person, where a bill has them, say more: see stillOwed. */
+  owed_settled?: boolean | null;
   flow_type: string | null;
   refund_of: string | null;
   /** The user's own words and labels. Only the dashboard writes them; the bank sync never does. */
@@ -142,11 +144,18 @@ export const myShare = (tx: Pick<TransactionRow, "amount" | "personal_amount">):
 export const isSplit = (tx: Pick<TransactionRow, "amount" | "personal_amount">): boolean =>
   tx.personal_amount != null && myShare(tx) < Math.abs(tx.amount ?? 0);
 
-/** What others still owe on a split charge, after the `paid` they already gave back. */
+/**
+ * What others still owe on a split charge, after the `paid` they already gave back. A bill without
+ * amounts per person (one linked to Splitwise) has no `paid`: only then its settled mark decides.
+ */
 export const stillOwed = (
-  tx: Pick<TransactionRow, "amount" | "personal_amount">,
-  paid = 0,
-): number => Math.max(0, Math.round((Math.abs(tx.amount ?? 0) - myShare(tx) - paid) * 100) / 100);
+  tx: Pick<TransactionRow, "amount" | "personal_amount" | "owed_settled">,
+  paid?: number,
+): number => {
+  if (paid === undefined && tx.owed_settled) return 0;
+  const owed = Math.abs(tx.amount ?? 0) - myShare(tx) - (paid ?? 0);
+  return Math.max(0, Math.round(owed * 100) / 100);
+};
 
 /** Money out paid entirely for others (my share is 0): counts nothing, listed apart. */
 export const isPaidForOthers = (

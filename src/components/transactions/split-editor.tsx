@@ -389,6 +389,7 @@ export type SplitTx = Pick<
   | "creditor_name"
   | "credit_debit_indicator"
   | "personal_amount"
+  | "owed_settled"
 >;
 
 export function SplitEditor({

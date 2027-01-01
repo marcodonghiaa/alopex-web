@@ -260,13 +260,15 @@ export async function fetchSplits(): Promise<Array<SplitRow>> {
   });
 }
 
-/** What others already paid of each split payment, by txId, in the payment's currency. */
+/**
+ * What others already paid of each split payment, by txId, in the payment's currency: 0 when nobody
+ * paid yet. A payment that is missing has no amounts per person, like one linked to Splitwise.
+ */
 export async function fetchPaidShares(): Promise<Map<string, number>> {
   const rows = await readPages<TxKey & { paid: number }>((from, to) =>
     supabase
       .from("person_shares")
       .select("account_uid, entry_reference, paid")
-      .neq("paid", 0)
       .order("account_uid", { ascending: true })
       .order("entry_reference", { ascending: true })
       .order("person_key", { ascending: true })

@@ -18,7 +18,7 @@ const failing = (error: unknown) => {
   const q: Record<string, unknown> = {
     then: (done: (r: unknown) => unknown) => Promise.resolve(done({ data: null, error })),
   };
-  for (const step of ["select", "neq", "order", "range"]) q[step] = () => q;
+  for (const step of ["select", "order", "range"]) q[step] = () => q;
   return { from: () => q };
 };
 
@@ -41,8 +41,8 @@ describe("fetchPaidShares", () => {
     } as never);
   });
 
-  it("adds up what each person paid, and leaves out bills nobody paid", async () => {
-    expect((await fetchPaidShares()).has("a1|r1")).toBe(false);
+  it("adds up what each person paid, and says 0 for a bill nobody paid", async () => {
+    expect((await fetchPaidShares()).get("a1|r1")).toBe(0);
     for (const [p_person, p_amount] of [
       ["Anna", 10.1],
       ["Ben", 20.2],
@@ -59,13 +59,7 @@ describe("fetchPaidShares", () => {
       paid: 1,
     }));
     const { from } = cappedClient({ person_shares: rows }).client;
-    // The stand-in ignores filters, and doesn't know this one.
-    db.client = {
-      from: (table: string) => {
-        const q = from(table);
-        return Object.assign(q, { neq: () => q });
-      },
-    };
+    db.client = { from };
     expect((await fetchPaidShares()).size).toBe(1100);
   });
 
@@ -88,6 +82,22 @@ describe("stillOwed", () => {
     expect(stillOwed(tx, 30)).toBe(0);
     expect(stillOwed(tx, 31)).toBe(0);
     expect(stillOwed({ amount: null, personal_amount: null })).toBe(0);
+  });
+
+  // fails_when=a bill settled as a whole, with no amounts per person (Splitwise), still says owed
+  it("is nothing on a settled bill without amounts per person, and all of it on an open one", () => {
+    const tx = { amount: 50, personal_amount: 20 };
+    expect(stillOwed({ ...tx, owed_settled: true })).toBe(0);
+    expect(stillOwed({ ...tx, owed_settled: false })).toBe(30);
+    expect(stillOwed({ ...tx, owed_settled: null })).toBe(30);
+  });
+
+  // fails_when=an old settled mark hides money that the amounts per person say is open
+  it("trusts the amounts per person over the settled mark", () => {
+    const tx = { amount: 50, personal_amount: 20, owed_settled: true };
+    expect(stillOwed(tx, 0)).toBe(30);
+    expect(stillOwed(tx, 10)).toBe(20);
+    expect(stillOwed({ ...tx, owed_settled: false }, 30)).toBe(0);
   });
 });
 

@@ -174,6 +174,29 @@ describe("What is still owed on a split bill", () => {
     expect(screen.queryByText(/owed/)).toBeNull();
   });
 
+  // Linked to Splitwise: nobody is named here, and it has no amounts per person.
+  const splitwiseBill = (owed_settled: boolean) =>
+    c
+      .from("transactions")
+      .update({ owed_by: null, import_batch_id: "batch", owed_settled } as never)
+      .eq("entry_reference", "bill");
+
+  it("says paid back on a settled Splitwise bill, in the list and in the details", async () => {
+    await splitwiseBill(true);
+    visit(<Transactions />);
+    await waitFor(() => expect(screen.getAllByText(/split, paid back/)).toHaveLength(2));
+    await userEvent.click(screen.getAllByText("Bar")[0]!);
+    expect(await screen.findByRole("button", { name: "Split Bar" })).toHaveTextContent("Paid back");
+  });
+
+  it("keeps saying owed on a Splitwise bill that is not settled", async () => {
+    await splitwiseBill(false);
+    visit(<Transactions />);
+    await waitFor(() => expect(screen.getAllByText(/split, owed €20\.00/)).toHaveLength(2));
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    expect(screen.queryByText(/paid back/)).toBeNull();
+  });
+
   it("says so when the paid amounts can't be loaded, instead of a wrong amount unnoticed", async () => {
     const from = c.from.bind(c);
     c.from = ((table: string) => {
