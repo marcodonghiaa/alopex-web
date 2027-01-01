@@ -28,6 +28,7 @@ import {
   isSplit,
   isWorthItEligible,
   myShare,
+  stillOwed,
   nativeSignedAmount,
   type TransactionRow,
 } from "@/lib/transactions";
@@ -57,6 +58,8 @@ export interface TransactionViewProps {
   onSaveSplit: (split: SplitParts | null) => void;
   /** Names used on past splits, offered as pills in the split editor. */
   splitContacts?: Array<string>;
+  /** What others already paid of a split charge, in its own currency. */
+  paidBack?: number | undefined;
   /** onlyThis: rename just this row, not every one from its merchant. */
   onRename: (name: string | null, onlyThis: boolean) => void;
   savingRename: boolean;
@@ -318,6 +321,7 @@ function TransactionEditSheet({
                       onSave={p.onSaveSplit}
                       saving={p.savingSplit}
                       contacts={p.splitContacts}
+                      paid={p.paidBack}
                     />
                   </Field>
                 </>
@@ -410,11 +414,14 @@ function SheetMoreMenu({
   );
 }
 
-/** What others owe (money in: the part that isn't mine), or null when the row isn't split. */
-function splitNote(tx: TransactionRow): string | null {
+/** What others still owe (money in: the part that isn't mine), or null when the row isn't split. */
+function splitNote(tx: TransactionRow, paid: number | undefined): string | null {
   if (!isSplit(tx)) return null;
-  const rest = formatMoney(Math.abs(tx.amount ?? 0) - myShare(tx), tx.currency ?? "EUR");
-  return `split, ${tx.credit_debit_indicator === "CRDT" ? "not mine" : "owed"} ${rest}`;
+  const currency = tx.currency ?? "EUR";
+  if (tx.credit_debit_indicator === "CRDT")
+    return `split, not mine ${formatMoney(Math.abs(tx.amount ?? 0) - myShare(tx), currency)}`;
+  const owed = stillOwed(tx, paid);
+  return owed > 0 ? `split, owed ${formatMoney(owed, currency)}` : "split, paid back";
 }
 
 /** Desktop day heading: a full-width row in the table, so rows under it keep the table's columns. */
@@ -451,7 +458,7 @@ export function TransactionRowView(props: TransactionViewProps) {
     pending ? "Pending" : null,
     categoryLabel(tx),
     typeNote(tx),
-    splitNote(tx),
+    splitNote(tx, props.paidBack),
     tagLine(tx) || null,
   ].filter(Boolean);
 
@@ -646,7 +653,7 @@ function BookedCardView(props: TransactionViewProps) {
               categoryLabel(tx),
               typeNote(tx),
               tx.flow_type === "refunded" ? "Refunded" : null,
-              splitNote(tx),
+              splitNote(tx, props.paidBack),
               tagLine(tx) || null,
             ]
               .filter(Boolean)

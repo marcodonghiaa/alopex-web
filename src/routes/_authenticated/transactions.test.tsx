@@ -485,8 +485,13 @@ describe("Activity page", () => {
     tableData = { v_transactions_eur: [row("1")] };
     renderPage();
     await screen.findAllByText("Shop 1");
+    tableData = {};
     await userEvent.type(screen.getByLabelText("Search by merchant or note"), "zzz");
-    expect(screen.getAllByText("Nothing matches “zzz”.").length).toBeGreaterThan(0);
+    // Not before the server has looked through every month, transfers included.
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+    expect(
+      (await screen.findAllByText("Nothing matches “zzz” in any month.")).length,
+    ).toBeGreaterThan(0);
     await userEvent.click(screen.getAllByRole("button", { name: "Clear search" })[0]!);
     expect(screen.getAllByText("Shop 1").length).toBeGreaterThan(0);
   });

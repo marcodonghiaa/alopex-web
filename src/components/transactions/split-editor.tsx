@@ -5,7 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/field";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { formatMoney, isSplit, myShare, txId, type TransactionRow } from "@/lib/transactions";
+import {
+  formatMoney,
+  isSplit,
+  myShare,
+  stillOwed,
+  txId,
+  type TransactionRow,
+} from "@/lib/transactions";
 import {
   equalSplit,
   fetchBillSplit,
@@ -264,15 +271,6 @@ function SplitForm({
           );
         })}
       </div>
-      {problem && (
-        <p
-          id={problemId}
-          role="status"
-          className={`text-xs ${typed.shares.length ? "text-negative" : "text-muted-foreground"}`}
-        >
-          {problem}
-        </p>
-      )}
       <Button
         variant="secondary"
         disabled={typed.shares.length === 0}
@@ -291,20 +289,32 @@ function SplitForm({
         Split equally
       </Button>
       {/* Always in view, however many people make the box scroll. */}
-      <div className="sticky -bottom-3 -mx-3 -mb-3 flex gap-2 border-t bg-popover p-3">
-        {canClear && (
-          <Button
-            variant="ghost"
-            disabled={paid.size > 0}
-            onClick={() => onSave(null)}
-            className="min-h-11 flex-1 px-3"
+      <div className="sticky -bottom-3 -mx-3 -mb-3 space-y-2 border-t bg-popover p-3">
+        {/* Here and not under the amounts: why Save is off must never scroll out of view. */}
+        {problem && (
+          <p
+            id={problemId}
+            role="status"
+            className={`text-xs ${typed.shares.length ? "text-negative" : "text-muted-foreground"}`}
           >
-            Clear
-          </Button>
+            {problem}
+          </p>
         )}
-        <Button disabled={problem !== null} onClick={save} className="min-h-11 flex-1 px-3">
-          Save
-        </Button>
+        <div className="flex gap-2">
+          {canClear && (
+            <Button
+              variant="ghost"
+              disabled={paid.size > 0}
+              onClick={() => onSave(null)}
+              className="min-h-11 flex-1 px-3"
+            >
+              Clear
+            </Button>
+          )}
+          <Button disabled={problem !== null} onClick={save} className="min-h-11 flex-1 px-3">
+            Save
+          </Button>
+        </div>
       </div>
     </>
   );
@@ -379,6 +389,7 @@ export type SplitTx = Pick<
   | "creditor_name"
   | "credit_debit_indicator"
   | "personal_amount"
+  | "owed_settled"
 >;
 
 export function SplitEditor({
@@ -386,6 +397,7 @@ export function SplitEditor({
   onSave,
   saving,
   contacts = [],
+  paid,
   action,
 }: {
   tx: SplitTx;
@@ -393,6 +405,8 @@ export function SplitEditor({
   onSave: (split: SplitParts | null) => void;
   saving: boolean;
   contacts?: Array<string> | undefined;
+  /** What others already paid of it, so the button says what is still owed. */
+  paid?: number | undefined;
   /** Outside the transaction's own sheet: a button that says this, instead of the amount owed. */
   action?: string;
 }) {
@@ -404,6 +418,7 @@ export function SplitEditor({
   const full = Math.abs(tx.amount ?? 0);
   const currency = tx.currency ?? "EUR";
   const moneyIn = tx.credit_debit_indicator === "CRDT";
+  const owed = stillOwed(tx, paid);
   return (
     <Popover
       open={open}
@@ -429,7 +444,11 @@ export function SplitEditor({
             <SheetValue>
               {isSplit(tx)
                 ? // Money in can't be owed to me: only part of it is mine.
-                  `${moneyIn ? "Not mine" : "Owed"} ${formatMoney(full - myShare(tx), currency)}`
+                  moneyIn
+                  ? `Not mine ${formatMoney(full - myShare(tx), currency)}`
+                  : owed > 0
+                    ? `Owed ${formatMoney(owed, currency)}`
+                    : "Paid back"
                 : "Add"}
             </SheetValue>
           )}
@@ -439,8 +458,8 @@ export function SplitEditor({
         align="end"
         side={side}
         aria-label="Split this payment"
-        // The bottom padding keeps the amount being typed above the fixed Clear and Save row.
-        className="w-80 max-w-[calc(100vw-2rem)] scroll-pb-20 space-y-3 p-3"
+        // The bottom padding keeps the amount being typed above the fixed row: a reason, Clear and Save.
+        className="w-80 max-w-[calc(100vw-2rem)] scroll-pb-32 space-y-3 p-3"
         // Escape while typing a new name cancels the name, not the whole popover.
         onEscapeKeyDown={(e) => {
           if (newName === null) return;

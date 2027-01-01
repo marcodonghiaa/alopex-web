@@ -6,7 +6,7 @@ import { GroupedList } from "@/components/ui/grouped-list";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { notPaybackReason, type PaymentIn } from "@/lib/payback";
-import { fetchPaymentIn } from "@/lib/payback-query";
+import { fetchPaymentIn, paybackTitle } from "@/lib/payback-query";
 import { formatBookingDate, formatSignedMoney, txId, type TxKey } from "@/lib/transactions";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { PaybackPicker } from "./payback-picker";
@@ -68,7 +68,7 @@ function Details({
     refetchOnWindowFocus: false,
   });
   const p = query.data;
-  const title = p?.payback_contact ? `Payback from ${p.payback_contact}` : payment.title;
+  const title = p?.payback_contact ? paybackTitle(p.payback_contact) : payment.title;
   const note = p?.remittance_info?.trim();
   return (
     <>

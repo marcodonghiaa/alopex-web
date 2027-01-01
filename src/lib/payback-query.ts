@@ -57,6 +57,17 @@ export async function fetchPaybacks(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [txId(r), r.payback_contact]));
 }
 
+/** What a payback is called on screen, whatever name the bank sent. */
+export const paybackTitle = (contact: string): string => `Payback from ${contact}`;
+
+/** The paybacks whose shown name has `query` in it: the database has no such name to search. */
+export const paybacksNamed = (paybacks: Map<string, string>, query: string): Set<string> => {
+  const q = query.trim().toLowerCase();
+  return new Set(
+    [...paybacks].flatMap(([id, who]) => (paybackTitle(who).toLowerCase().includes(q) ? [id] : [])),
+  );
+};
+
 /** A split payment as the picker shows it. */
 export interface PickerBill extends TxKey {
   booking_date: string | null;
