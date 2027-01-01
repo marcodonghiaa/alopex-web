@@ -2,6 +2,7 @@ import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
 import { cn } from "@/lib/utils";
+import { isOverlayOpen } from "./close-on-back";
 
 const Popover = PopoverPrimitive.Root;
 
@@ -24,6 +25,14 @@ export function phoneBarPadding(gap = 16): Padding {
   };
 }
 
+/** An open sheet or dialog cancels every wheel and swipe outside itself, from a listener on the
+ *  document. A popover sits outside it in the page, so a box too tall for the screen couldn't
+ *  scroll: keep its events from reaching that listener. A box that fits stays as it was. */
+function keepScroll(e: React.SyntheticEvent<HTMLElement>) {
+  const box = e.currentTarget;
+  if (isOverlayOpen() && box.scrollHeight > box.clientHeight) e.stopPropagation();
+}
+
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
@@ -42,6 +51,14 @@ const PopoverContent = React.forwardRef<
           className,
         )}
         {...props}
+        onWheel={(e) => {
+          props.onWheel?.(e);
+          keepScroll(e);
+        }}
+        onTouchMove={(e) => {
+          props.onTouchMove?.(e);
+          keepScroll(e);
+        }}
       />
     </PopoverPrimitive.Portal>
   );
