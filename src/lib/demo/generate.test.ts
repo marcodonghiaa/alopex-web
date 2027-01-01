@@ -291,7 +291,7 @@ describe("generateDemoData: the dashboard tells one story", () => {
   // protects=the demo year reads like a person who saves; fails_when=imported history (spending
   // only) lands in the months Cash flow's Year and 12-month trend show, as a loss
   it("income beats spending in every full month, like a person who saves", () => {
-    const now = new Date();
+    const now = NOON; // the day the demo data above was made for, not today
     const yearAgo = new Date(Date.UTC(now.getFullYear() - 1, now.getMonth(), 1))
       .toISOString()
       .slice(0, 10);

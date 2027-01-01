@@ -53,6 +53,13 @@ let c: ReturnType<typeof createFakeClient>;
 const seed = async (...rows: Array<Record<string, unknown>>) => {
   await c.from("transactions").insert(rows as never);
 };
+// Dates show without a year only in the current year, so pin "today". Timers stay real.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+  return () => void vi.useRealTimers();
+});
+
 beforeEach(async () => {
   c = createFakeClient(new Date("2026-10-20T12:00:00Z"));
   db.client = c;
