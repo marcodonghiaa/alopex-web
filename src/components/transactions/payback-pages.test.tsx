@@ -150,3 +150,149 @@ describe("A payback by hand, from page to page", () => {
     expect(within(row).getByRole("button", { name: "Count as spend" })).toBeTruthy();
   });
 });
+
+// fails_when=a part-paid bill still says the full amount is owed
+describe("What is still owed on a split bill", () => {
+  const settle = (amount: number) =>
+    c.rpc("settle_share", { p_account: ACC, p_ref: "bill", p_person: "Nora", p_amount: amount });
+
+  it("leaves out what was already paid, in the list and in the details", async () => {
+    await settle(8);
+    visit(<Transactions />);
+    // The phone card and the table row.
+    await waitFor(() => expect(screen.getAllByText(/split, owed €12\.00/)).toHaveLength(2));
+    await userEvent.click(screen.getAllByText("Bar")[0]!);
+    expect(await screen.findByRole("button", { name: "Split Bar" })).toHaveTextContent(
+      "Owed €12.00",
+    );
+  });
+
+  it("says paid back once nothing is left", async () => {
+    await settle(20);
+    visit(<Transactions />);
+    await waitFor(() => expect(screen.getAllByText(/split, paid back/)).toHaveLength(2));
+    expect(screen.queryByText(/owed/)).toBeNull();
+  });
+
+  // Linked to Splitwise: nobody is named here, and it has no amounts per person.
+  const splitwiseBill = (owed_settled: boolean) =>
+    c
+      .from("transactions")
+      .update({ owed_by: null, import_batch_id: "batch", owed_settled } as never)
+      .eq("entry_reference", "bill");
+
+  it("says paid back on a settled Splitwise bill, in the list and in the details", async () => {
+    await splitwiseBill(true);
+    visit(<Transactions />);
+    await waitFor(() => expect(screen.getAllByText(/split, paid back/)).toHaveLength(2));
+    await userEvent.click(screen.getAllByText("Bar")[0]!);
+    expect(await screen.findByRole("button", { name: "Split Bar" })).toHaveTextContent("Paid back");
+  });
+
+  it("keeps saying owed on a Splitwise bill that is not settled", async () => {
+    await splitwiseBill(false);
+    visit(<Transactions />);
+    await waitFor(() => expect(screen.getAllByText(/split, owed €20\.00/)).toHaveLength(2));
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    expect(screen.queryByText(/paid back/)).toBeNull();
+  });
+
+  it("says so when the paid amounts can't be loaded, instead of a wrong amount unnoticed", async () => {
+    const from = c.from.bind(c);
+    c.from = ((table: string) => {
+      if (table === "person_shares") throw new Error("offline");
+      return (from as (t: string) => unknown)(table);
+    }) as never;
+    visit(<Transactions />);
+    expect(await screen.findByText(/List may be incomplete: offline/)).toBeTruthy();
+  });
+});
+
+// fails_when=a payback can't be found by the name it is shown with
+describe("Searching for a payback", () => {
+  const search = async (text: string) => {
+    visit(<Transactions />);
+    await userEvent.type(await screen.findByRole("searchbox"), text);
+    await screen.findByText("All months");
+  };
+  const nothing = () => screen.queryByText(/Nothing matches/);
+  beforeEach(async () => {
+    await c.from("transactions").insert([
+      credit("old", {
+        // The bank's name is not the person's, and the month is not the one on screen.
+        creditor_name: "Sent by phone",
+        booking_date: "2026-03-05",
+        flow_type: "transfer",
+        payback_contact: "Nora",
+      }),
+    ] as never);
+  });
+
+  it.each(["payback", "Payback from Nora", "nora"])("finds it with “%s”", async (text) => {
+    await search(text);
+    expect((await screen.findAllByText(`Only transfers match “${text}”.`)).length).toBeGreaterThan(
+      0,
+    );
+    expect(nothing()).toBeNull();
+    await press("Show 1 transfer");
+    expect(await screen.findByText("Payback from Nora")).toBeTruthy();
+  });
+
+  it("lists it once when the bank's name matches too", async () => {
+    await c
+      .from("transactions")
+      .update({ creditor_name: "Nora Verdi" } as never)
+      .eq("entry_reference", "old");
+    await search("nora");
+    await press("Show 1 transfer");
+    expect(await screen.findAllByText("Payback from Nora")).toHaveLength(1);
+  });
+
+  it("keeps a payment with the same reference in another account out", async () => {
+    await c.from("transactions").insert([
+      credit("old", {
+        account_uid: "other",
+        creditor_name: "Savings Pot",
+        flow_type: "transfer",
+      }),
+    ] as never);
+    await search("payback");
+    await press("Show 1 transfer");
+    expect(await screen.findByText("Payback from Nora")).toBeTruthy();
+    expect(screen.queryByText("Savings Pot")).toBeNull();
+  });
+
+  // fails_when=the search still reads the names from before the Undo
+  it("drops a payback from the results once it is undone, and keeps the others", async () => {
+    await c
+      .from("transactions")
+      .insert([credit("pay", { flow_type: "transfer", flow_source: "user" })] as never);
+    await transfers();
+    await press("Details of Nora Verdi");
+    await record();
+    await userEvent.type(screen.getByRole("searchbox"), "payback");
+    await screen.findByRole("button", { name: "Hide 2 transfers" });
+    // Newest first: the one just recorded.
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Details of Payback from Nora" })[0]!,
+    );
+    await undo();
+    await screen.findByRole("button", { name: "Hide 1 transfer" });
+    expect(screen.queryByText("Nora Verdi")).toBeNull();
+    expect(screen.getByText("Payback from Nora")).toBeTruthy();
+  });
+
+  it("still says nothing matches when nothing does", async () => {
+    await search("zzz");
+    expect(
+      (await screen.findAllByText("Nothing matches “zzz” in any month.")).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("doesn't say nothing matches before the search has looked", async () => {
+    visit(<Transactions />);
+    await screen.findAllByText("Bar");
+    await userEvent.type(screen.getByRole("searchbox"), "payback");
+    expect(nothing()).toBeNull();
+  });
+});

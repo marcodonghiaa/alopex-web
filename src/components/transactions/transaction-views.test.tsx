@@ -575,6 +575,15 @@ describe("Split charge amount", () => {
     expect(screen.getByText(/split, owed €12\.00/)).toBeInTheDocument();
   });
 
+  // fails_when=a debt already paid in part is taken off money in, which nobody owes me
+  it("keeps the not-mine part of money in whole", () => {
+    inTable({
+      ...bankProps({ amount: 20, credit_debit_indicator: "CRDT", personal_amount: 8 }),
+      paidBack: 5,
+    });
+    expect(screen.getByText(/split, not mine €12\.00/)).toBeInTheDocument();
+  });
+
   // Polish 4 #7: the sheet showed −€18.00 with nothing saying others owe all of it.
   // fails_when=the sheet header of a paid-for-others row has no "not counted" line
   it("says in the sheet that a charge paid for others isn't counted", async () => {

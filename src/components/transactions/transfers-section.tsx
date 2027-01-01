@@ -9,6 +9,7 @@ import {
   type TransferRow,
 } from "@/lib/transactions";
 import { cleanMerchantName } from "@/lib/merchant-name";
+import { paybackTitle } from "@/lib/payback-query";
 import type { OpenPayment } from "./payment-in-sheet";
 
 // Transactions marked as transfers are left out of spending and income. They are listed here so a
@@ -48,7 +49,7 @@ export function TransfersSection({
           const moneyIn = tx.credit_debit_indicator === "CRDT";
           const payer = moneyIn ? paybacks?.get(txId(tx)) : undefined;
           const name = cleanMerchantName(tx.creditor_name?.trim() || null) ?? "Transfer";
-          const title = payer ? `Payback from ${payer}` : name;
+          const title = payer ? paybackTitle(payer) : name;
           // Counting a payback as income would leave its bills paid: its details have the Undo.
           // While it isn't known which payments are paybacks, no money in offers it.
           const canRestore = !moneyIn || !onOpen || (paybacks !== undefined && !payer);

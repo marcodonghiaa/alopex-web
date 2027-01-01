@@ -260,6 +260,29 @@ export async function fetchSplits(): Promise<Array<SplitRow>> {
   });
 }
 
+/**
+ * What others already paid of each split payment, by txId, in the payment's currency: 0 when nobody
+ * paid yet. A payment that is missing has no amounts per person, like one linked to Splitwise.
+ */
+export async function fetchPaidShares(): Promise<Map<string, number>> {
+  const rows = await readPages<TxKey & { paid: number }>((from, to) =>
+    supabase
+      .from("person_shares")
+      .select("account_uid, entry_reference, paid")
+      .order("account_uid", { ascending: true })
+      .order("entry_reference", { ascending: true })
+      .order("person_key", { ascending: true })
+      .range(from, to),
+  ).catch((error: PgError) => {
+    // A database without amounts per person can't hold a part-paid split.
+    if (isMissingTable(error)) return [];
+    throw error;
+  });
+  const paid = new Map<string, number>();
+  for (const r of rows) paid.set(txId(r), (cents(paid.get(txId(r)) ?? 0) + cents(r.paid)) / 100);
+  return paid;
+}
+
 /** One payment's split as saved, with what limits changing it. */
 export interface BillSplit extends SplitParts {
   /** What each person already paid, by personKey. */

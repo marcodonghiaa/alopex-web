@@ -355,6 +355,18 @@ describe("SplitEditor on a payment that is already split", () => {
     expect(screen.queryByText(/Reopen/)).toBeNull();
   });
 
+  // "Already paid" makes the box taller than the screen: below its edge, the reason was never seen.
+  // fails_when=Save is grey and the reason scrolls out of view
+  it("keeps the reason Save is off next to Save, in the row that never scrolls away", async () => {
+    const row = await splitTx({ owed_by: "Nora" });
+    await client.rpc("settle_share", { ...bill, p_person: "Nora", p_amount: 15 });
+    await show(row);
+    await type("Nora", "10");
+    expect(button("Save")).toBeDisabled();
+    const pinned = button("Save").closest<HTMLElement>(".sticky")!;
+    expect(within(pinned).getByRole("status")).toHaveTextContent(/Nora already paid €15\.00/);
+  });
+
   // The database gives each written name a part, then adds up the same person's.
   // fails_when=saving an untouched old split changes what people owe
   it("shows a name written twice on an old split once, with both parts", async () => {
