@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SplitwisePanel } from "@/components/import/splitwise-panel";
 import { IMPORT_KEY, undoSplitwiseImport, type RpcClient } from "@/lib/import/splitwise-commit";
 import type { ImportDone } from "@/components/import/splitwise-review";
@@ -26,7 +26,10 @@ import {
   useSettleShareMutation,
   useSettleSplitMutation,
   useUndoPaybackMutation,
+  undoAction,
 } from "@/components/transactions/mutations";
+import { MoneyToPlaceCards } from "@/components/splitwise/money-to-place";
+import { fetchMoneyToPlace, UNPLACED_KEY } from "@/lib/not-placed";
 import { PaymentsToCheck } from "@/components/splitwise/payments-to-check";
 import {
   debtorsFrom,
@@ -98,6 +101,13 @@ function SplitwisePage() {
   const candidates = useQuery({
     queryKey: ["payback-candidates"],
     queryFn: fetchPaybackCandidates,
+    staleTime: 60_000,
+    retry: false,
+  });
+  // Money people paid back that lowered no debt yet.
+  const toPlace = useQuery({
+    queryKey: UNPLACED_KEY,
+    queryFn: fetchMoneyToPlace,
     staleTime: 60_000,
     retry: false,
   });
@@ -219,13 +229,24 @@ function SplitwisePage() {
   // A retry of the rates keeps the lists on screen.
   const asking =
     candidates.isPending ||
+    toPlace.isPending ||
     !toLink.settled ||
     (rates.isPending && !balances.isError && !retryingRates);
   const busy = record.isPending && record.variables ? txId(record.variables.payment) : null;
 
+  // Two clicks before the screen draws again would both answer, and the second one fail.
+  const answering = useRef(false);
+  const answer = (vars: Parameters<typeof record.mutate>[0]) => {
+    if (record.isPending || answering.current) return;
+    answering.current = true;
+    record.mutate(vars, {
+      onSettled: () => {
+        answering.current = false;
+      },
+    });
+  };
   const confirmPayback = (payment: PaybackCandidate, debtor: Debtor) => {
-    if (record.isPending) return;
-    record.mutate({
+    answer({
       payment,
       contact: debtor.name,
       announce: (result) =>
@@ -233,27 +254,20 @@ function SplitwisePage() {
           paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
           {
             duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => undoPayback.mutate({ payment, forget: result.linked }),
-            },
+            action: undoAction(() => undoPayback.mutate({ payment, forget: result.linked })),
           },
         ),
     });
   };
   const dismissPayback = (payment: PaybackCandidate, s: PaybackSuggestion) => {
-    if (record.isPending) return;
-    record.mutate({
+    answer({
       payment,
       contact: "",
       announce: () =>
         toast.success(dismissMessage(s.debtor.name, s.reason === "linked"), {
           // Its only Undo: give it the same time as the Yes toast.
           duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => undoPayback.mutate({ payment, forget: false }),
-          },
+          action: undoAction(() => undoPayback.mutate({ payment, forget: false })),
         }),
     });
   };
@@ -369,6 +383,16 @@ function SplitwisePage() {
         busy={busy}
         onConfirm={confirmPayback}
         onDismiss={dismissPayback}
+        afterLast="split-bills"
+      />
+      {toPlace.isError && (
+        <Alert className="mt-8">
+          Couldn't load your money to place. Everything else on this page still works.
+        </Alert>
+      )}
+      <MoneyToPlaceCards
+        // After a failed read the old cards may already be answered.
+        items={toPlace.isError ? [] : (toPlace.data ?? [])}
         afterLast="split-bills"
       />
 

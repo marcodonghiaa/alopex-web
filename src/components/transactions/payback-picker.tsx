@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -29,6 +29,7 @@ import { formatBookingDateShort, txId } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
 import {
   paybackToastId,
+  undoAction,
   useApplyPaybackMutation,
   useSplitMutation,
   useUndoPaybackMutation,
@@ -318,7 +319,6 @@ function BillsForm({
   const apply = useApplyPaybackMutation(queryClient);
   const undo = useUndoPaybackMutation(queryClient);
   const split = useSplitMutation(queryClient, "");
-  const { debtors } = useDebtors();
   const { shares } = data.preview;
   const { currency } = payment;
   const [last, setForm] = useState(() => suggested(shares));
@@ -354,30 +354,37 @@ function BillsForm({
     const amount = Math.min(shares[i]!.open_value, left);
     change(i, { on, text: on && amount > 0 ? amountText(amount) : "" });
   };
+  // Two clicks before the screen draws again would both save, and the second one fail.
+  const saving = useRef(false);
   const save = () => {
+    if (saving.current) return;
+    saving.current = true;
     const sent = plan.send(inFull === true);
-    apply.mutate({
-      payment,
-      contact: name,
-      shares: sent,
-      announce: (result) => {
-        toast.success(
-          appliedMessage(name, sent.length, result.not_placed, (v) => money(v, currency)),
-          {
-            id: paybackToastId(payment),
-            duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => undo.mutate({ payment, forget: result.linked }),
+    apply.mutate(
+      {
+        payment,
+        contact: name,
+        shares: sent,
+        announce: (result) => {
+          toast.success(
+            appliedMessage(name, sent.length, result.not_placed, (v) => money(v, currency)),
+            {
+              id: paybackToastId(payment),
+              duration: 10_000,
+              action: undoAction(() => undo.mutate({ payment, forget: result.linked })),
             },
-          },
-        );
-        onSaved();
+          );
+          onSaved();
+        },
       },
-    });
+      {
+        onSettled: () => {
+          saving.current = false;
+        },
+      },
+    );
   };
 
-  const onSplitwise = debtors.find((d) => personKey(d.name) === personKey(name))?.onSplitwise ?? 0;
   const editor = (bill: PickerBill, action: string) => (
     <SplitEditor
       tx={bill}
@@ -465,15 +472,9 @@ function BillsForm({
         plan.notPlaced > 0 && (
           <p className="text-sm text-muted-foreground">
             <span className="font-figure">{money(plan.notPlaced, currency)}</span> is not placed on
-            a bill. It won't count as income.
+            a bill. It won't count as income. It waits in Money to place, on Who owes you.
           </p>
         )
-      )}
-      {onSplitwise > 0 && !problem && !plan.ask && plan.notPlaced > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {name} owes you <span className="font-figure">{money(onSplitwise, "EUR")}</span> on
-          Splitwise. If this payment covers that, record it in Splitwise too.
-        </p>
       )}
       {plan.ask && (
         <fieldset

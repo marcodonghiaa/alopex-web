@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,12 @@ import { paybackMessage } from "@/lib/payback";
 import { money } from "@/lib/splits";
 import type { TxKey } from "@/lib/transactions";
 import { useDebtors } from "@/lib/use-debtors";
-import { paybackToastId, useRecordPaybackMutation, useUndoPaybackMutation } from "./mutations";
+import {
+  paybackToastId,
+  undoAction,
+  useRecordPaybackMutation,
+  useUndoPaybackMutation,
+} from "./mutations";
 
 /** Asks who paid you back, among the people who owe you, and records it for one payment. */
 export function PaybackForm({
@@ -30,6 +35,8 @@ export function PaybackForm({
   const undo = useUndoPaybackMutation(queryClient);
   const [name, setName] = useState("");
   const debtor = debtors.find((d) => d.name === name);
+  // Two clicks before the screen draws again would both save, and the second one fail.
+  const saving = useRef(false);
 
   if (!ready || debtors.length === 0) {
     return (
@@ -53,27 +60,34 @@ export function PaybackForm({
       className="mt-3 flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!debtor) return;
-        record.mutate({
-          payment,
-          contact: debtor.name,
-          transferAnswer,
-          announce: (result) => {
-            // Closed here, on success only: a payment that Undo brings back must not reopen the form.
-            onClose();
-            toast.success(
-              paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
-              {
-                id: paybackToastId(payment),
-                duration: 10_000,
-                action: {
-                  label: "Undo",
-                  onClick: () => undo.mutate({ payment, forget: result.linked, transferAnswer }),
+        if (!debtor || saving.current) return;
+        saving.current = true;
+        record.mutate(
+          {
+            payment,
+            contact: debtor.name,
+            transferAnswer,
+            announce: (result) => {
+              // Closed here, on success only: a payment that Undo brings back must not reopen the form.
+              onClose();
+              toast.success(
+                paybackMessage(debtor.name, result, debtor.splitwiseOnly, (v) => money(v, "EUR")),
+                {
+                  id: paybackToastId(payment),
+                  duration: 10_000,
+                  action: undoAction(() =>
+                    undo.mutate({ payment, forget: result.linked, transferAnswer }),
+                  ),
                 },
-              },
-            );
+              );
+            },
           },
-        });
+          {
+            onSettled: () => {
+              saving.current = false;
+            },
+          },
+        );
       }}
     >
       <label className="sr-only" htmlFor={id}>

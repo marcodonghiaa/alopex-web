@@ -1,5 +1,6 @@
 import { useMutation, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { PaybackResult, PaybackSent } from "@/lib/payback";
+import type { SentToSplitwise, Unplaced } from "@/lib/not-placed";
 import { needsPaybackUpdate, PAYBACK_BILLS_KEY, PAYBACKS_KEY } from "@/lib/payback-query";
 import {
   joinNames,
@@ -14,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
 import { isMissingFunction, type PgError } from "@/lib/pg-errors";
 import { insertRule } from "@/lib/rules-query";
+import { forgetReminders } from "@/lib/splitwise-reminders";
 import type { ReviewGroup, ReviewRow } from "@/lib/transfer-review";
 import { MAX_MATCH_TEXT } from "@/lib/rules";
 import {
@@ -763,8 +765,84 @@ export function useApplyPaybackMutation(queryClient: QueryClient) {
   });
 }
 
+/** Saves an answer about money to place. The cards stay off until the list is read again. */
+function useAnswerMoney<R, V extends { payback: Unplaced; announce: (result: R) => void }>(
+  queryClient: QueryClient,
+  title: string,
+  save: (vars: V) => PromiseLike<{ data: unknown; error: PgError | null }>,
+) {
+  return useMutation<R, Error, V>({
+    scope: PAYBACK_SCOPE,
+    mutationFn: async (vars) => {
+      const { data, error } = await save(vars);
+      if (error) throw needsPaybackUpdate(error);
+      return data as R;
+    },
+    onSuccess: (result, { payback, announce }) => {
+      // Its one-tap Undo would now take back more than it says.
+      toast.dismiss(paybackToastId(payback));
+      announce(result);
+    },
+    onError: (error) => saveFailed(title, error),
+    onSettled: () => refetchPayback(queryClient),
+  });
+}
+
+/** Puts money of a payback on one payment, or counts it toward what that person owes in Splitwise. */
+export function usePlacePaybackMutation(queryClient: QueryClient) {
+  type Result = { placed: number; not_placed: number; splitwise?: Array<SentToSplitwise> };
+  type Vars = {
+    payback: Unplaced;
+    to: TxKey | "splitwise";
+    /** In the payback's currency. */
+    amount: number;
+    announce: (result: Result) => void;
+  };
+  return useAnswerMoney<Result, Vars>(
+    queryClient,
+    "Couldn't place this money",
+    ({ payback, to, amount }) =>
+      supabase.rpc("place_payback", {
+        p_account: payback.account_uid,
+        p_ref: payback.entry_reference,
+        p_amount: amount,
+        ...(to === "splitwise"
+          ? { p_splitwise: true }
+          : { p_bill_account: to.account_uid!, p_bill_ref: to.entry_reference }),
+      }),
+  );
+}
+
+/** Stops asking about the money of a payback that is on nothing. */
+export function useDismissPaybackMutation(queryClient: QueryClient) {
+  type Result = { dismissed: number };
+  type Vars = { payback: Unplaced; announce: (result: Result) => void };
+  return useAnswerMoney<Result, Vars>(queryClient, "Couldn't dismiss this", ({ payback }) =>
+    supabase.rpc("dismiss_payback", {
+      p_account: payback.account_uid,
+      p_ref: payback.entry_reference,
+    }),
+  );
+}
+
 /** Names the "marked as paid back" message, so undoing from the list can take it away. */
 export const paybackToastId = (payment: TxKey): string => `payback:${txId(payment)}`;
+
+/**
+ * The Undo button of a payback message. The message is still there for a moment after a click, so a
+ * double click would undo twice, and the second one fail: "Payment not found".
+ */
+export function undoAction(undo: () => void): { label: string; onClick: () => void } {
+  let used = false;
+  return {
+    label: "Undo",
+    onClick: () => {
+      if (used) return;
+      used = true;
+      undo();
+    },
+  };
+}
 
 /** Takes an answer back: the bills it settled reopen; `forget` also unlinks a payer it linked. */
 export function useUndoPaybackMutation(queryClient: QueryClient) {
@@ -779,6 +857,8 @@ export function useUndoPaybackMutation(queryClient: QueryClient) {
         p_forget: forget,
       });
       if (error) throw error;
+      // Here and not in onSuccess: it is undone even if putting the answer back fails.
+      forgetReminders(queryClient, payment);
       // Recording it cleared this answer, so the database has none to go back to.
       if (transferAnswer) await saveCreditAnswer([payment], transferAnswer);
     },

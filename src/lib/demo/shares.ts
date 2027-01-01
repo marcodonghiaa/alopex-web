@@ -118,6 +118,8 @@ export function addUse(
     payback_amount: null,
     payback_currency: null,
     amount_eur: null,
+    splitwise_group: null,
+    splitwise_currency: null,
     ...use,
     id: `demo-use-${nextUse++}`,
     user_id: DEMO_USER_ID,
@@ -154,6 +156,23 @@ function putShares(
       person_key: personKey(p.person),
     })),
   ];
+}
+
+/** Raises one person's share of a payment, adding them when they are not on it yet. */
+export function growShare(
+  db: DemoDb,
+  bill: { account_uid: string; entry_reference: string },
+  person: string,
+  amount: number,
+) {
+  const shares = sharesOf(db, bill);
+  const share = shares.find((s) => s.person_key === personKey(person));
+  if (share) share.amount = round2(share.amount + amount);
+  else
+    putShares(db, bill, [
+      ...shares,
+      { person, amount, position: Math.max(0, ...shares.map((s) => s.position)) + 1 },
+    ]);
 }
 
 /** A payment saved without amounts: keeps the equal parts it is read with, so one can be paid. */
@@ -261,6 +280,34 @@ export function settleBillShares(
   }
 }
 
+/** Extra money goes back to your own part. A payment that was never split is not split any more. */
+function takeOffExtra(
+  db: DemoDb,
+  bill: DemoDb["transactions"][number],
+  extra: DemoDb["payback_uses"],
+) {
+  if (extra.length === 0) return;
+  // While a payment is linked to Splitwise, its own part can be Splitwise's: that one stays.
+  const total = () => sharesOf(db, bill).reduce((sum, s) => sum + cents(s.amount), 0);
+  const ownPart =
+    bill.import_batch_id == null ||
+    cents(bill.personal_amount ?? bill.amount) === cents(bill.amount) - total();
+  for (const u of extra) {
+    const share = sharesOf(db, bill).find((s) => s.person_key === u.person_key);
+    if (share) share.amount = round2(share.amount - (u.amount ?? 0));
+  }
+  db.payment_shares = db.payment_shares.filter((s) => !sameBill(s, bill) || s.amount > 0);
+  const owed = total();
+  // The bank can have lowered the payment below what the others owe: then your part stays zero.
+  if (owed > cents(bill.amount)) return;
+  if (ownPart) bill.personal_amount = owed === 0 ? null : (cents(bill.amount) - owed) / 100;
+  bill.owed_by =
+    sharesOf(db, bill)
+      .sort((a, b) => a.position - b.position)
+      .map((s) => s.person)
+      .join(", ") || null;
+}
+
 /** Mirror of release_payback: takes back everything one payback paid. Returns how many bills. */
 export function releasePayback(db: DemoDb, credit: BillKey): number {
   const byThis = (account: string | null, ref: string | null) =>
@@ -273,6 +320,11 @@ export function releasePayback(db: DemoDb, credit: BillKey): number {
   );
   db.payback_uses = db.payback_uses.filter((u) => !uses.includes(u));
   for (const bill of bills) {
+    takeOffExtra(
+      db,
+      bill,
+      usesOf({ ...db, payback_uses: uses }, bill).filter((u) => u.kind === "extra"),
+    );
     matchSettled(db, bill);
     bill.settled_by_account = null;
     bill.settled_by_ref = null;
@@ -355,6 +407,8 @@ export function demoLunch(
         payback_amount: null,
         payback_currency: null,
         amount_eur: null,
+        splitwise_group: null,
+        splitwise_currency: null,
         created_at: stamp(booking_date!),
       },
     ],

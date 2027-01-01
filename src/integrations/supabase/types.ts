@@ -759,6 +759,8 @@ export type Database = {
           payback_currency: string | null;
           payback_ref: string | null;
           person_key: string | null;
+          splitwise_currency: string | null;
+          splitwise_group: string | null;
           user_id: string;
         };
         Insert: {
@@ -774,6 +776,8 @@ export type Database = {
           payback_currency?: string | null;
           payback_ref?: string | null;
           person_key?: string | null;
+          splitwise_currency?: string | null;
+          splitwise_group?: string | null;
           user_id: string;
         };
         Update: {
@@ -789,6 +793,8 @@ export type Database = {
           payback_currency?: string | null;
           payback_ref?: string | null;
           person_key?: string | null;
+          splitwise_currency?: string | null;
+          splitwise_group?: string | null;
           user_id?: string;
         };
         Relationships: [
@@ -1693,6 +1699,35 @@ export type Database = {
       settle_splits: {
         Args: { p_rows: Json; p_settled: boolean };
         Returns: undefined;
+      };
+      unplaced_paybacks: {
+        Args: Record<PropertyKey, never>;
+        Returns: Array<{
+          account_uid: string;
+          entry_reference: string;
+          booking_date: string;
+          contact: string;
+          currency: string;
+          amount: number;
+          not_placed: number;
+          on_bills: number;
+          to_splitwise: number;
+        }>;
+      };
+      place_payback: {
+        Args: {
+          p_account: string;
+          p_ref: string;
+          p_bill_account?: string;
+          p_bill_ref?: string;
+          p_amount?: number;
+          p_splitwise?: boolean;
+        };
+        Returns: Json;
+      };
+      dismiss_payback: {
+        Args: { p_account: string; p_ref: string };
+        Returns: Json;
       };
       undo_payback: {
         Args: { p_account: string; p_ref: string; p_forget?: boolean };
