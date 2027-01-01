@@ -136,15 +136,30 @@ describe("PaymentsToCheck", () => {
     const { onConfirm } = view([suggestion()]);
     await userEvent.click(screen.getByRole("button", { name: "Someone else" }));
     const select = screen.getByLabelText("Who paid you €320.00?");
-    expect([...(select as HTMLSelectElement).options].map((o) => o.value)).toEqual(["Anna"]);
+    expect([...(select as HTMLSelectElement).options].map((o) => o.value)).toEqual(["", "Anna"]);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Yes, it's Marverdi" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Someone else" }));
+    await userEvent.selectOptions(screen.getByLabelText(/Who paid you/), "Anna");
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(onConfirm).toHaveBeenCalledWith(payment, anna);
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  // protects=recording the person you picked; fails_when=the form opens with someone already
+  // picked: Confirm opens under the pointer, so a double click on Someone else recorded them
+  it("Someone else opens with nobody picked, and Confirm waits for a pick", async () => {
+    const { onConfirm } = view([suggestion()]);
+    await userEvent.click(screen.getByRole("button", { name: "Someone else" }));
+    expect((screen.getByLabelText(/Who paid you/) as HTMLSelectElement).value).toBe("");
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    await userEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText(/Who paid you/), "Anna");
+    expect(confirm).toBeEnabled();
   });
 
   // protects=recording the person you picked; fails_when=the list changes under the open form and
@@ -197,6 +212,7 @@ describe("PaymentsToCheck", () => {
   it("Confirm waits too while a payment saves", async () => {
     const { onConfirm, setBusy } = view([suggestion()]);
     await userEvent.click(screen.getByRole("button", { name: "Someone else" }));
+    await userEvent.selectOptions(screen.getByLabelText(/Who paid you/), "Anna");
     setBusy("acc|p2"); // another answer started saving
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();

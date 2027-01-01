@@ -163,7 +163,7 @@ export function PaymentsToCheck({
                         </option>
                       ))}
                     </Select>
-                    <Button type="submit" disabled={saving || others.length === 0}>
+                    <Button type="submit" disabled={saving || !others.some((d) => d.name === pick)}>
                       Confirm
                     </Button>
                     <Button variant="ghost" onClick={() => closeForm(id)}>
@@ -191,7 +191,9 @@ export function PaymentsToCheck({
                         aria-describedby={line}
                         disabled={saving}
                         onClick={() => {
-                          setPick(others[0]?.name ?? "");
+                          // Nobody yet: Confirm opens where this button was, so a double click
+                          // would record whoever came first.
+                          setPick("");
                           setChoosing(id);
                         }}
                       >
