@@ -131,6 +131,7 @@ export interface AccountRow {
   label: string | null;
   currency: string;
   bank_name?: string | null; // absent on a database without the column
+  bank_logo?: string | null; // Enable Banking's image for the bank, absent like bank_name
   manual?: boolean; // transactions added by hand; absent before the backend migration
 }
 

@@ -46,6 +46,8 @@ import { SubscriptionAnswered, SubscriptionQuestion } from "./subscription-quest
 export interface TransactionViewProps {
   tx: TransactionRow;
   accountLabel: string;
+  /** Enable Banking's logo for the account's bank, for a bank with no local file. */
+  accountLogo?: string | null;
   // inSheet: picked in the edit sheet, whose overlay covers toasts.
   onSelectCategory: (category: string, opts?: { inSheet?: boolean }) => void;
   savingCategory: boolean;
@@ -536,7 +538,12 @@ export function TransactionRowView(props: TransactionViewProps) {
       <td className="px-2 py-3 lg:px-4">
         <div className="flex items-center justify-end gap-3">
           <AmountText tx={tx} />
-          {(share || showAccount) && <AccountBadge label={share ? "Splitwise" : accountLabel} />}
+          {(share || showAccount) && (
+            <AccountBadge
+              label={share ? "Splitwise" : accountLabel}
+              logo={props.accountLogo ?? null}
+            />
+          )}
         </div>
       </td>
       <td className="w-12 px-2 py-3 text-right">

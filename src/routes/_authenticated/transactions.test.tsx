@@ -2144,3 +2144,44 @@ describe("Money not counted yet on Activity", () => {
     expect(screen.queryByText("Waiting Payment")).toBeNull();
   });
 });
+
+// #274: the list showed a letter for a bank with no local logo file, though Accounts had its logo.
+describe("Bank logo in the transaction list", () => {
+  const logo = "https://enablebanking.com/brands/IT/TradeRepublic/";
+  // Two accounts, so the list says which one each row came from.
+  const show = (stored: string | null) => {
+    rows["accounts"] = [
+      { uid: "tr", label: null, currency: "EUR", bank_name: "Trade Republic", bank_logo: stored },
+      { uid: "rev", label: null, currency: "EUR", bank_name: "Revolut", bank_logo: logo },
+    ];
+    rows["v_transactions_eur"] = [
+      row("tr", { account_uid: "tr" }),
+      row("rev", { account_uid: "rev" }),
+    ];
+    renderPage();
+  };
+  const badge = async (title: string) => (await screen.findAllByTitle(title))[0]!;
+
+  it("shows the logo stored for the bank", async () => {
+    show(logo);
+    const img = within(await badge("Trade Republic EUR")).getByRole("img");
+    expect(img).toHaveAttribute("src", logo);
+  });
+
+  it("keeps the local file for a bank that has one", async () => {
+    show(logo);
+    const img = within(await badge("Revolut EUR")).getByRole("img");
+    expect(img).toHaveAttribute("src", "/banks/revolut.png");
+  });
+
+  it("falls back to the letter when no logo is stored", async () => {
+    show(null);
+    expect(await badge("Trade Republic EUR")).toHaveTextContent("T");
+  });
+
+  it("falls back to the letter when the logo fails to load", async () => {
+    show(logo);
+    fireEvent.error(within(await badge("Trade Republic EUR")).getByRole("img"));
+    expect(await badge("Trade Republic EUR")).toHaveTextContent("T");
+  });
+});
