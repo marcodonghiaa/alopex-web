@@ -760,6 +760,7 @@ function TransactionsPage({
     savingType: updateType.isPending && isSameTx(updateType.variables?.tx, tx),
     onSelectType: (next) => updateType.mutate({ tx, value: next }),
     accountLabel: labelFor(tx.account_uid),
+    accountLogo: accounts[tx.account_uid ?? ""]?.bank_logo ?? null,
     onAnswerWorthIt: (worthIt) => answerWorthIt.mutate({ tx, value: worthIt }),
     askSubscription: askFor(tx),
     savingSplit: updateSplit.isPending && isSameTx(updateSplit.variables?.tx, tx),
